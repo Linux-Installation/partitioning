@@ -109,6 +109,8 @@ git clone https://github.com/ventoy/LiveInjection
 ./build-live-injection.sh LiveInjection live_injection.tar.gz
 ```
 
+Each release contains a ready-made `live_injection.tar.gz`, built by the GitHub Action `.github/workflows/release.yml` when a version tag is pushed (`git tag v2.0.0 && git push origin v2.0.0`; release notes from `release-notes/<tag>.md`).
+
 **Ventoy:** copy `live_injection.tar.gz` and the ISO to the Ventoy partition and create `ventoy/ventoy.json`:
 ```json
 {

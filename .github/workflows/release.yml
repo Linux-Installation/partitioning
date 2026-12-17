@@ -1,0 +1,61 @@
+# Builds live_injection.tar.gz and publishes a GitHub release when a version tag is pushed:
+#   git tag v2.0.0 && git push origin v2.0.0
+# Release notes: release-notes/<tag>.md if it exists, otherwise generated from the commits.
+# "Run workflow" (manual) only builds the archive and keeps it as workflow artifact.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # ventoy/LiveInjection, pinned to a tested commit; update deliberately
+  LIVEINJECTION_REPO: https://github.com/ventoy/LiveInjection
+  LIVEINJECTION_REF: 4182bdb724d559a62e110e5cae98e6e6207349ae
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shellcheck
+        run: shellcheck -x *.sh
+
+      - name: Fetch LiveInjection
+        run: |
+          git init -q LiveInjection
+          git -C LiveInjection fetch -q --depth 1 "$LIVEINJECTION_REPO" "$LIVEINJECTION_REF"
+          git -C LiveInjection checkout -q FETCH_HEAD
+
+      - name: Build live_injection.tar.gz
+        run: |
+          ./build-live-injection.sh LiveInjection live_injection.tar.gz
+          tar -tzf live_injection.tar.gz
+          sha256sum live_injection.tar.gz | tee live_injection.tar.gz.sha256
+
+      - name: Keep as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: live_injection
+          path: |
+            live_injection.tar.gz
+            live_injection.tar.gz.sha256
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -f "release-notes/$TAG.md" ]; then
+            notes=(--notes-file "release-notes/$TAG.md")
+          else
+            notes=(--generate-notes)
+          fi
+          gh release create "$TAG" --title "Partitioning $TAG" "${notes[@]}" \
+            live_injection.tar.gz live_injection.tar.gz.sha256
