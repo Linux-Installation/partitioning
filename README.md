@@ -46,6 +46,8 @@ Note: `/etc/grub.d/00_header` is a configuration file of the grub package; if a 
 - optionally saves system data that is not in `/home` to `/home/.partitioning-refresh/<date>/` (root only):
   network connections incl. Wi-Fi/VPN passwords, Bluetooth pairings, SSH host keys, printers, user crontabs, `/root`, `/usr/local`, `/opt`, APT sources, the complete `/etc` and lists of installed packages, flatpaks and snaps
 - formats `/` and swap and, for expert-mode installers, mounts everything under `/target`
+- carries all other entries of the old fstab (data volumes, NFS/CIFS shares) over into the new fstab unchanged; the volumes themselves are not touched. Old bind mounts into `/programs` are recreated by step 2. NFS/CIFS entries need `nfs-common`/`cifs-utils` in the new system
+- a `/programs` volume in another volume group is never removed or moved, only formatted if it is not kept
 
 Then install as usual; create the user with the **same user name** as before. At the installer's pause, step 2 (`linux-live-target.sh`) also restores the selected items (default: network, Bluetooth, SSH host keys, printers, crontabs; `RESTORE_ITEMS=...`) and warns if a user's UID changed. APT sources, `/etc` and the package lists are only kept for reference, since restoring them blindly can break a newer release.
 

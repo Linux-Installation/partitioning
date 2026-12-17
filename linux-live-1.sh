@@ -214,6 +214,7 @@ fi
 
 # state for linux-live-target.sh (replaces the one of an earlier run)
 printf 'VG=%s\nMODE=new\nSWAP_DEV=/dev/%s/swap\n' "$VG" "$VG" > /tmp/partitioning-state
+rm -f /tmp/partitioning-fstab-extra
 
 { set +x; } 2>/dev/null
 echo

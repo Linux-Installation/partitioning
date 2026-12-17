@@ -87,8 +87,16 @@ old_name="${old_name:-?}"
 
 # --- read the old fstab ---
 home_dev="" prog_dev="" swap_dev="" esp_dev=""
-while read -r spec mnt fstype _; do
+# all other entries (data disks, NFS, ...) are carried over into the new fstab unchanged
+EXTRA_FSTAB=/tmp/partitioning-fstab-extra
+: > "$EXTRA_FSTAB"
+while read -r line; do
+  read -r spec mnt fstype _ <<< "$line"
   [[ -z "$spec" || "$spec" == \#* ]] && continue
+  case "$mnt" in
+    /|/home|/programs|/boot/efi) ;;
+    *) [[ "$fstype" == swap || "$mnt" == /programs/* ]] || echo "$line" >> "$EXTRA_FSTAB" ;;
+  esac
   dev=$(findfs "$spec" 2>/dev/null || true)
   [[ -z "$dev" && -b "$spec" ]] && dev="$spec"
   [[ -n "$dev" ]] || continue
@@ -99,6 +107,8 @@ while read -r spec mnt fstype _; do
   esac
   [[ "$fstype" == swap ]] && swap_dev="$dev"
 done < "$OLD/etc/fstab"
+# bind mounts of the old installation into /programs are recreated by linux-live-target.sh
+sed -i '/[[:space:]]bind[,[:space:]]/d; /,bind[,[:space:]]/d' "$EXTRA_FSTAB"
 
 [[ -n "$home_dev" ]] || die "$(t "The old system has no separate /home volume - a refresh would delete the user data. Aborted." "Das alte System hat kein eigenes /home-Volume - ein Auffrischen würde die Benutzerdaten löschen. Abgebrochen.")"
 [[ "$(real "$home_dev")" != "$(real "$root_dev")" ]] || die "$(t "/home and / are the same volume. Aborted." "/home und / sind dasselbe Volume. Abgebrochen.")"
@@ -118,6 +128,7 @@ not_home() {
 }
 
 lv_of() { lvs --noheadings -o lv_path "$1" 2>/dev/null | tr -d ' '; }   # device -> /dev/VG/LV (empty if no LV)
+in_vg() { [[ "$(lvs --noheadings -o vg_name "$1" 2>/dev/null | tr -d ' ')" == "$VG" ]]; }   # LV belongs to the chosen VG
 lv_size() { lvs --noheadings --units g -o lv_size "$1" 2>/dev/null | tr -d ' '; }
 old_users=$(awk -F: '$3 >= 1000 && $3 < 60000 {printf "%s(%s) ", $1, $3}' "$OLD/etc/passwd")
 
@@ -159,7 +170,9 @@ if [[ $keep_layout == no ]]; then
   [[ -n "$(lv_of "$root_dev")" ]] || die "$(t "/ is not a logical volume - sizes cannot be changed." "/ ist kein logisches Volume - Größen können nicht geändert werden.")"
   if [[ -z "${ROOT_SIZE:-}" ]]; then read -r -p "$(t "New size of / (e.g. 40G): " "Neue Größe von / (z. B. 40G): ")" ROOT_SIZE; fi
   if [[ -z "${SWAP_SIZE:-}" ]]; then read -r -p "$(t "New size of swap (e.g. 1G, 0 = none): " "Neue Größe des Swap (z. B. 1G, 0 = keiner): ")" SWAP_SIZE; fi
-  if [[ $keep_programs == no && -z "${PROGRAMS_SIZE:-}" ]]; then
+  if [[ $keep_programs == no && -n "$prog_dev" ]] && ! in_vg "$prog_dev"; then
+    PROGRAMS_SIZE=0   # /programs in another VG keeps its size
+  elif [[ $keep_programs == no && -z "${PROGRAMS_SIZE:-}" ]]; then
     read -r -p "$(t "Size of /programs (0 = none): " "Größe von /programs (0 = keins): ")" PROGRAMS_SIZE
   fi
   PROGRAMS_SIZE="${PROGRAMS_SIZE:-0}"
@@ -169,7 +182,7 @@ if [[ $keep_layout == no ]]; then
   # space check: free + volumes that get recreated
   avail=$(vgs --noheadings --units b --nosuffix -o vg_free "$VG" | tr -d ' ')
   for d in "$root_dev" "$swap_dev" "$([[ $keep_programs == no ]] && echo "$prog_dev" || true)"; do
-    [[ -n "$d" && -n "$(lv_of "$d")" ]] && avail=$(( avail + $(lvs --noheadings --units b --nosuffix -o lv_size "$d" | tr -d ' ') ))
+    [[ -n "$d" && -n "$(lv_of "$d")" ]] && in_vg "$d" && avail=$(( avail + $(lvs --noheadings --units b --nosuffix -o lv_size "$d" | tr -d ' ') ))
   done
   need=$(( $(numfmt --from=iec "$ROOT_SIZE") + $(numfmt --from=iec "$SWAP_SIZE") + $(numfmt --from=iec "$PROGRAMS_SIZE") ))
   (( need <= avail )) || die "$(t "Not enough space: $(numfmt --to=iec "$avail") available (without /home), $(numfmt --to=iec "$need") needed." "Nicht genug Platz: $(numfmt --to=iec "$avail") verfügbar (ohne /home), $(numfmt --to=iec "$need") nötig.")"
@@ -196,6 +209,10 @@ else
 fi
 if [[ -n "$prog_dev" ]]; then
   [[ $keep_programs == yes ]] && echo "  - $(t "keep /programs" "/programs behalten")" || { [[ $keep_layout == yes ]] && echo "  - $(t "format /programs" "/programs formatieren")"; }
+fi
+if [[ -s "$EXTRA_FSTAB" ]]; then
+  echo "  - $(t "carry over these fstab entries unchanged (volumes are not touched):" "diese fstab-Einträge unverändert übernehmen (die Volumes werden nicht angefasst):")"
+  sed 's/^/      /' "$EXTRA_FSTAB"
 fi
 [[ $MOUNT_TARGET == 1 ]] && echo "  - $(t "mount everything under $TARGET (expert mode)" "alles unter $TARGET einhängen (Expertenmodus)")"
 echo
@@ -258,8 +275,8 @@ umount "$OLD"; unset 'mounted[${#mounted[@]}-1]'
 new_root="$root_dev" new_swap="$swap_dev" new_prog=""
 [[ $keep_programs == yes ]] && new_prog="$prog_dev"
 if [[ $keep_layout == no ]]; then
-  for d in "$root_dev" "$swap_dev" "$([[ $keep_programs == no ]] && echo "$prog_dev" || true)"; do
-    [[ -n "$d" && -n "$(lv_of "$d")" ]] || continue
+  for d in "$root_dev" "$swap_dev" "$([[ $keep_programs == no ]] && in_vg "$prog_dev" && echo "$prog_dev" || true)"; do
+    [[ -n "$d" && -n "$(lv_of "$d")" ]] && in_vg "$d" || continue
     not_home "$d"
     swapoff "$d" 2>/dev/null || true
     lvremove -y "$(lv_of "$d")"
@@ -271,7 +288,12 @@ if [[ $keep_layout == no ]]; then
   else
     new_swap=""
   fi
-  if [[ $keep_programs == no ]] && (( $(numfmt --from=iec "$PROGRAMS_SIZE") > 0 )); then
+  if [[ $keep_programs == no && -n "$prog_dev" ]] && ! in_vg "$prog_dev"; then
+    # /programs lives in another VG: keep the volume, only format it
+    not_home "$prog_dev"
+    mkfs.ext4 -F -L programs "$prog_dev"
+    new_prog="$prog_dev"
+  elif [[ $keep_programs == no ]] && (( $(numfmt --from=iec "$PROGRAMS_SIZE") > 0 )); then
     lvcreate -W y -y -L "$PROGRAMS_SIZE" -n programs "$VG"; new_prog="/dev/$VG/programs"
     mkfs.ext4 -F -L programs "$new_prog"
   fi

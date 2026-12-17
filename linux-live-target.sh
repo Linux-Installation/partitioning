@@ -86,10 +86,28 @@ else
     if [[ -n "$swapdev" ]]; then
       printf 'UUID=%-38s %-14s %-7s %-10s 0 0\n' "$(blkid -s UUID -o value "$swapdev")" none swap sw
     fi
+    # refresh: entries of the old fstab for other volumes / network shares, unchanged
+    if [[ -s /tmp/partitioning-fstab-extra ]]; then
+      echo
+      echo "# carried over from the previous installation"
+      cat /tmp/partitioning-fstab-extra
+    fi
   } > "$FSTAB.new"
   mv "$FSTAB.new" "$FSTAB"
 fi
+# mount points of carried-over entries, and a hint for missing network file system tools
+if [[ -s /tmp/partitioning-fstab-extra ]]; then
+  while read -r _ mnt fstype _; do
+    [[ "$mnt" == /* ]] && mkdir -p "$TARGET$mnt"
+    case "$fstype" in
+      nfs|nfs4) [[ -x "$TARGET/sbin/mount.nfs" || -x "$TARGET/usr/sbin/mount.nfs" ]] || missing_nfs=1 ;;
+      cifs)     [[ -x "$TARGET/sbin/mount.cifs" || -x "$TARGET/usr/sbin/mount.cifs" ]] || missing_cifs=1 ;;
+    esac
+  done < /tmp/partitioning-fstab-extra
+fi
 { set +x; } 2>/dev/null
+[[ -n "${missing_nfs:-}" ]] && echo "$(t "NOTE: the new system needs nfs-common for the NFS entries (sudo apt install nfs-common)." "HINWEIS: Das neue System braucht nfs-common für die NFS-Einträge (sudo apt install nfs-common).")"
+[[ -n "${missing_cifs:-}" ]] && echo "$(t "NOTE: the new system needs cifs-utils for the CIFS entries (sudo apt install cifs-utils)." "HINWEIS: Das neue System braucht cifs-utils für die CIFS-Einträge (sudo apt install cifs-utils).")"
 echo
 echo "$FSTAB:"
 cat "$FSTAB"
