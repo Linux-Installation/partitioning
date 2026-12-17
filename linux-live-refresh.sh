@@ -131,6 +131,7 @@ lv_of() { lvs --noheadings -o lv_path "$1" 2>/dev/null | tr -d ' '; }   # device
 in_vg() { [[ "$(lvs --noheadings -o vg_name "$1" 2>/dev/null | tr -d ' ')" == "$VG" ]]; }   # LV belongs to the chosen VG
 lv_size() { lvs --noheadings --units g -o lv_size "$1" 2>/dev/null | tr -d ' '; }
 old_users=$(awk -F: '$3 >= 1000 && $3 < 60000 {printf "%s(%s) ", $1, $3}' "$OLD/etc/passwd")
+old_user_ids=$(awk -F: '$3 >= 1000 && $3 < 60000 {printf "%s:%s:%s:%s ", $1, $3, $4, $6}' "$OLD/etc/passwd")
 
 # INFO_ONLY=1: print what was found (for the wizard) and stop without changes
 if [[ "${INFO_ONLY:-}" == 1 ]]; then
@@ -336,6 +337,7 @@ HOME_DEV=$home_dev
 SWAP_DEV=$new_swap
 BACKUP_DIR=$backup_rel
 OLD_USERS=$old_users
+OLD_USER_IDS=$old_user_ids
 EOF
 { set +x; } 2>/dev/null
 

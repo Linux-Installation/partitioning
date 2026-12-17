@@ -33,6 +33,9 @@ The live-installer used since Linux Mint 27 cannot assign LVM volumes itself; it
 3. When the installer pauses and asks you to write `/etc/fstab`, run `sudo ./linux-live-target.sh` (or step 2 of the wizard). It writes `/target/etc/fstab` with UUIDs, moves flatpak/snap to `/programs` if present, and rebuilds the initramfs of the new system so it can activate LVM at boot.
 4. Continue the installation and reboot.
 
+## Linux Mint 27: post-installation script
+On Linux Mint 27, step 2 also puts the [post-installation script](https://github.com/Linux-Installation/Linux-Mint-Installations-Script) (branch `main` by default) into the home folder of the new user(s) as `~/Linux-Mint-Installations-Script` (git clone, or the branch archive if git is missing; needs network). Configure or disable it in `settings.conf` (`MINT_SCRIPT=0`, `MINT_SCRIPT_REPO`, `MINT_SCRIPT_BRANCH`, `MINT_SCRIPT_DIR`). An existing folder is not changed.
+
 ## GRUB on LVM
 GRUB cannot write its environment block (`grubenv`) on LVM and marks "recordfail" as broken, which makes the boot menu wait on every start. `linux-live-target.sh` sets `recordfail_broken` to 0 in `/etc/grub.d/00_header` of the new system (see https://forums.linuxmint.com/viewtopic.php?t=287026). Disable with `RECORDFAIL_FIX=0` in `settings.conf`.
 Note: `/etc/grub.d/00_header` is a configuration file of the grub package; if a later grub update asks whether to keep the modified version, keep it.
@@ -49,7 +52,10 @@ Note: `/etc/grub.d/00_header` is a configuration file of the grub package; if a 
 - carries all other entries of the old fstab (data volumes, NFS/CIFS shares) over into the new fstab unchanged; the volumes themselves are not touched. Old bind mounts into `/programs` are recreated by step 2. NFS/CIFS entries need `nfs-common`/`cifs-utils` in the new system
 - a `/programs` volume in another volume group is never removed or moved, only formatted if it is not kept
 
-Then install as usual; create the user with the **same user name** as before. At the installer's pause, step 2 (`linux-live-target.sh`) also restores the selected items (default: network, Bluetooth, SSH host keys, printers, crontabs; `RESTORE_ITEMS=...`) and warns if a user's UID changed. APT sources, `/etc` and the package lists are only kept for reference, since restoring them blindly can break a newer release.
+Then install as usual; create the user with the **same user name** as before. When the installer pauses, the new user already exists, so step 2 checks it against the old users:
+- same name, other UID/GID: asks to change the owner of the files in the home folder (`UID_FIX=yes|no`)
+- an old user is missing and exactly one new user has another name: asks whether the old home folder should be used for the new user (renamed; the new, empty one is kept as `<home>.installer-default`; default: no, `HOME_ADOPT=yes|no`)
+ At the installer's pause, step 2 (`linux-live-target.sh`) also restores the selected items (default: network, Bluetooth, SSH host keys, printers, crontabs; `RESTORE_ITEMS=...`) and warns if a user's UID changed. APT sources, `/etc` and the package lists are only kept for reference, since restoring them blindly can break a newer release.
 
 Non-interactive: `ASSUME_YES=1 KEEP_PROGRAMS=yes|no KEEP_LAYOUT=yes|no BACKUP_ITEMS="..." sudo -E ./linux-live-refresh.sh <VG>`; `INFO_ONLY=1` only shows what was found.
 

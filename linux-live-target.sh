@@ -7,7 +7,10 @@
 #   1. writes /target/etc/fstab (UUIDs of everything mounted under /target, plus swap),
 #   2. moves flatpak/snap to /programs if there is a programs volume (linux-live-2.sh),
 #   3. after a refresh (linux-live-refresh.sh): restores the selected system data
-#      from the backup in /home/.partitioning-refresh and checks the user IDs,
+#      from the backup in /home/.partitioning-refresh, fixes the owner of the kept home
+#      folders if the UID changed and offers to adopt an old home for a renamed user;
+#      on Linux Mint 27 it puts the post-installation script (Linux-Mint-Installations-Script,
+#      branch main by default) into the home folder of the new user(s),
 #   4. GRUB on LVM: disables "recordfail_broken", which otherwise forces a long boot menu
 #      timeout on every start (GRUB cannot write grubenv on LVM; RECORDFAIL_FIX=0 in
 #      settings.conf disables this, see https://forums.linuxmint.com/viewtopic.php?t=287026),
@@ -144,21 +147,99 @@ if [[ -n "$backup_rel" && -d "$TARGET/home/$backup_rel" ]]; then
   set -x
 fi
 
-# user IDs: the kept /home belongs to the old UIDs
-old_users="$(state OLD_USERS)"
-if [[ -n "$old_users" ]]; then
+# --- user accounts after a refresh: the kept /home belongs to the old UIDs ---
+# The installer has already created the new user when it pauses.
+# UID_FIX=yes|no (default: ask, yes) and HOME_ADOPT=yes|no (default: ask, no) answer the questions.
+ask() {   # ask <question> <default y|n>
+  local a
+  if [[ -t 0 ]]; then
+    read -r -p "$1 [$( [[ $2 == y ]] && t "Y/n" "J/n" || t "y/N" "j/N" )] " a
+  fi
+  a="${a:-$2}"
+  [[ "$a" =~ ^[yYjJ] ]]
+}
+mapfile -t new_users < <(awk -F: '$3 >= 1000 && $3 < 60000 {print $1 ":" $3 ":" $4 ":" $6}' "$TARGET/etc/passwd")
+old_ids="$(state OLD_USER_IDS)"
+if [[ -n "$old_ids" ]]; then
   { set +x; } 2>/dev/null
-  for u in $old_users; do
-    name="${u%%(*}"; olduid="${u#*(}"; olduid="${olduid%)}"
-    newuid=$(awk -F: -v n="$name" '$1 == n {print $3}' "$TARGET/etc/passwd")
-    if [[ -z "$newuid" ]]; then
-      echo "$(t "Note: user $name does not exist (yet) in the new system." "Hinweis: Benutzer $name existiert (noch) nicht im neuen System.")"
-    elif [[ "$newuid" != "$olduid" ]]; then
-      echo "$(t "WARNING: $name had UID $olduid, now $newuid. Fix the owner of the home folder:" "WARNUNG: $name hatte UID $olduid, jetzt $newuid. Eigentümer des Home-Ordners korrigieren:")"
-      echo "  sudo chroot $TARGET chown -R $name: /home/$name"
+  echo
+  for o in $old_ids; do
+    IFS=: read -r oname ouid ogid ohome <<< "$o"
+    entry=$(printf '%s\n' "${new_users[@]}" | awk -F: -v n="$oname" '$1 == n')
+    if [[ -n "$entry" ]]; then
+      IFS=: read -r _ nuid ngid nhome <<< "$entry"
+      if [[ "$nuid:$ngid" == "$ouid:$ogid" ]]; then
+        echo "$(t "User $oname: same UID/GID as before ($nuid:$ngid) - home folder fits." "Benutzer $oname: gleiche UID/GID wie vorher ($nuid:$ngid) - Home-Ordner passt.")"
+      else
+        echo "$(t "User $oname had UID/GID $ouid:$ogid, now $nuid:$ngid." "Benutzer $oname hatte UID/GID $ouid:$ogid, jetzt $nuid:$ngid.")"
+        if [[ "${UID_FIX:-}" == yes ]] || { [[ -z "${UID_FIX:-}" ]] && ask "$(t "Change the owner of the files in $nhome to $nuid:$ngid?" "Eigentümer der Dateien in $nhome auf $nuid:$ngid ändern?")" y; }; then
+          set -x
+          chown -R --from="$ouid" "$nuid" "$TARGET$nhome"
+          chown -R --from=":$ogid" ":$ngid" "$TARGET$nhome"
+          { set +x; } 2>/dev/null
+        fi
+      fi
+      continue
+    fi
+    # old user name does not exist in the new system
+    echo "$(t "WARNING: the old user $oname does not exist in the new system. Its home folder $ohome is kept." "WARNUNG: Der alte Benutzer $oname existiert im neuen System nicht. Sein Home-Ordner $ohome bleibt erhalten.")"
+    # exactly one new user whose name is not an old one: offer to adopt the old home
+    mapfile -t fresh < <(printf '%s\n' "${new_users[@]}" | while IFS=: read -r n _ _ _; do
+      [[ " $old_ids " == *" $n:"* ]] || echo "$n"; done)
+    if (( ${#fresh[@]} == 1 )) && [[ -d "$TARGET$ohome" ]]; then
+      entry=$(printf '%s\n' "${new_users[@]}" | awk -F: -v n="${fresh[0]}" '$1 == n')
+      IFS=: read -r nname nuid ngid nhome <<< "$entry"
+      if [[ "${HOME_ADOPT:-}" == yes ]] || { [[ -z "${HOME_ADOPT:-}" ]] && ask "$(t "Use the old home folder $ohome for the new user $nname (renamed to $nhome; the new, empty one is kept as $nhome.installer-default)?" "Den alten Home-Ordner $ohome für den neuen Benutzer $nname verwenden (wird zu $nhome; der neue, leere bleibt als $nhome.installer-default erhalten)?")" n; }; then
+        set -x
+        [[ -e "$TARGET$nhome" ]] && mv -- "$TARGET$nhome" "$TARGET$nhome.installer-default"
+        mv -- "$TARGET$ohome" "$TARGET$nhome"
+        chown -R --from="$ouid" "$nuid" "$TARGET$nhome"
+        chown -R --from=":$ogid" ":$ngid" "$TARGET$nhome"
+        { set +x; } 2>/dev/null
+      fi
     fi
   done
   set -x
+fi
+
+# --- Linux Mint 27: put the post-installation script into the home of the new user(s) ---
+# settings.conf: MINT_SCRIPT=1|0, MINT_SCRIPT_REPO, MINT_SCRIPT_BRANCH, MINT_SCRIPT_DIR
+setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\\{0,1\\}\\([^\"]*\\)\"\\{0,1\\}[[:space:]]*$/\\1/p" "$DIR/settings.conf" 2>/dev/null | tail -n1; }
+mint_release=$(sed -n 's/^RELEASE=//p' "$TARGET/etc/linuxmint/info" 2>/dev/null | head -n1)
+[[ -z "$mint_release" ]] && grep -q '^NAME="\{0,1\}Linux Mint' "$TARGET/etc/os-release" 2>/dev/null \
+  && mint_release=$(sed -n 's/^VERSION_ID="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$TARGET/etc/os-release")
+if [[ "${MINT_SCRIPT:-$(setting MINT_SCRIPT)}" != 0 && "${mint_release%%.*}" == 27 ]]; then
+  repo="$(setting MINT_SCRIPT_REPO)"; repo="${repo:-https://github.com/Linux-Installation/Linux-Mint-Installations-Script}"
+  branch="$(setting MINT_SCRIPT_BRANCH)"; branch="${branch:-main}"
+  sdir="$(setting MINT_SCRIPT_DIR)"; sdir="${sdir:-Linux-Mint-Installations-Script}"
+  mapfile -t new_users < <(awk -F: '$3 >= 1000 && $3 < 60000 {print $1 ":" $3 ":" $4 ":" $6}' "$TARGET/etc/passwd")
+  for e in "${new_users[@]}"; do
+    IFS=: read -r uname uid gid uhome <<< "$e"
+    dest="$TARGET$uhome/$sdir"
+    [[ -d "$TARGET$uhome" ]] || continue
+    if [[ -e "$dest" ]]; then
+      { set +x; } 2>/dev/null; echo "$(t "$uhome/$sdir exists already - not changed." "$uhome/$sdir existiert schon - nicht verändert.")"; set -x
+      continue
+    fi
+    if command -v git >/dev/null; then
+      git clone -q -b "$branch" "$repo" "$dest" || rm -rf "$dest"
+    elif command -v chroot >/dev/null && [[ -x "$TARGET/usr/bin/git" ]]; then
+      chroot "$TARGET" git clone -q -b "$branch" "$repo" "$uhome/$sdir" || rm -rf "$dest"
+    else
+      # no git: download the branch as archive
+      mkdir -p "$dest"
+      if ! { curl -fsSL "$repo/archive/refs/heads/$branch.tar.gz" 2>/dev/null || wget -qO- "$repo/archive/refs/heads/$branch.tar.gz"; } \
+           | tar -xz -C "$dest" --strip-components=1; then
+        rm -rf "$dest"
+      fi
+    fi
+    if [[ -d "$dest" ]]; then
+      chown -R "$uid:$gid" "$dest"
+      { set +x; } 2>/dev/null; echo "$(t "Post-installation script ($branch) for $uname: $uhome/$sdir" "Nachinstallations-Skript ($branch) für $uname: $uhome/$sdir")"; set -x
+    else
+      { set +x; } 2>/dev/null; echo "$(t "WARNING: could not download $repo ($branch) - no network?" "WARNUNG: $repo ($branch) konnte nicht geladen werden - kein Netz?")"; set -x
+    fi
+  done
 fi
 
 # --- chroot environment for steps 4 and 5 ---
