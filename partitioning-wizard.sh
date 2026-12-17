@@ -1,0 +1,267 @@
+#!/bin/bash
+# partitioning-wizard.sh - graphical front end for linux-live-1.sh, linux-live-2.sh
+# and linux-live-target.sh.
+# Double-click it (or Partitioning-Wizard.desktop): it opens a terminal that shows
+# every command, and asks all questions in dialog windows (zenity).
+# The language follows the live system (German or English) and can be changed in the menu.
+
+# shellcheck disable=SC2005,SC1111,SC2015  # echo "$(t ...)" adds the newline; German quotes are text
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+# shellcheck source=lang.sh
+source "$DIR/lang.sh"
+title() { t "Partitioning Wizard" "Partitionierungs-Assistent"; }
+
+# --- 1. make sure we run inside a terminal, so the user sees what happens ---
+if [[ ! -t 1 && -z "${WIZARD_IN_TERMINAL:-}" ]]; then
+  export WIZARD_IN_TERMINAL=1
+  self="$(readlink -f "$0")"
+  log=/tmp/partitioning-wizard.log
+  : > "$log"
+  # try the terminals one after another; no exec, so a failing one falls through
+  # (no --title: newer gnome-terminal versions reject it)
+  for term in gnome-terminal xfce4-terminal mate-terminal konsole x-terminal-emulator xterm; do
+    command -v "$term" >/dev/null || continue
+    echo "trying $term" >> "$log"
+    case "$term" in
+      gnome-terminal)               gnome-terminal -- "$self" >> "$log" 2>&1 ;;
+      xfce4-terminal|mate-terminal) "$term" -x "$self" >> "$log" 2>&1 ;;
+      *)                            "$term" -e "$self" >> "$log" 2>&1 ;;
+    esac && exit 0
+  done
+  zenity --error --title="$(title)" \
+    --text="$(t "Could not open a terminal window." "Es konnte kein Terminalfenster geöffnet werden.")\n$(t Details Details): $log" 2>/dev/null
+  exit 1
+fi
+
+finish() {
+  echo
+  read -r -p "$(t "Press Enter to close this window ..." "Enter drücken, um dieses Fenster zu schließen ...")" _
+  exit "${1:-0}"
+}
+
+if ! command -v zenity >/dev/null; then
+  t "zenity is not installed. Use the scripts directly instead:" "zenity ist nicht installiert. Bitte die Skripte direkt aufrufen:"; echo
+  echo "  sudo $DIR/linux-live-1.sh /dev/<disk|partition>"
+  echo "  sudo $DIR/linux-live-2.sh"
+  echo "  sudo $DIR/linux-live-target.sh"
+  finish 1
+fi
+
+# zenity with translated buttons (zenity itself follows the system language, which is
+# English on iVentoy live systems). Labels given by the caller win.
+z() {
+  local labels=() a has_ok=0 has_cancel=0 kind=""
+  for a in "$@"; do
+    case "$a" in
+      --ok-label=*)     has_ok=1 ;;
+      --cancel-label=*) has_cancel=1 ;;
+      --question)       kind=question ;;
+      --list|--entry)   kind=choice ;;
+      --info|--error|--warning) kind=message ;;
+    esac
+  done
+  case "$kind" in
+    question)
+      (( has_ok ))     || labels+=(--ok-label="$(t Yes Ja)")
+      (( has_cancel )) || labels+=(--cancel-label="$(t No Nein)") ;;
+    choice)
+      (( has_ok ))     || labels+=(--ok-label="$(t OK OK)")
+      (( has_cancel )) || labels+=(--cancel-label="$(t Cancel Abbrechen)") ;;
+    message)
+      (( has_ok ))     || labels+=(--ok-label="$(t OK OK)") ;;
+  esac
+  zenity --title="$(title)" --width=560 "${labels[@]}" "$@" 2>/dev/null
+}
+
+# --- keyboard layout of the live session follows the language (KEYBOARD_AUTO=0 in settings.conf disables it) ---
+keyboard_auto="$(sed -n 's/^[[:space:]]*KEYBOARD_AUTO[[:space:]]*=[[:space:]]*\([01]\).*/\1/p' "$DIR/settings.conf" 2>/dev/null | tail -n1)"
+orig_layout="$(setxkbmap -query 2>/dev/null | awk '/^layout:/ {print $2}')"
+set_keyboard() {   # set_keyboard <layout>
+  [[ "${keyboard_auto:-1}" == 0 || -z "$1" ]] && return 0
+  echo "$(t "Keyboard layout" "Tastaturlayout"): $1"
+  setxkbmap "$1" 2>/dev/null || true
+  # Cinnamon/MATE/GNOME keep their own setting and may reset setxkbmap
+  gsettings set org.gnome.libgnomekbd.keyboard layouts "['$1']" 2>/dev/null || true
+  gsettings set org.gnome.desktop.input-sources sources "[('xkb', '$1')]" 2>/dev/null || true
+}
+apply_keyboard() {
+  if [[ $PARTITIONING_LANG == de ]]; then
+    set_keyboard de
+  elif [[ -n "$orig_layout" && "$orig_layout" != de ]]; then
+    set_keyboard "$orig_layout"
+  else
+    set_keyboard us
+  fi
+}
+apply_keyboard
+
+# Shows the command, runs it, and reports the result in a dialog
+run_step() {
+  echo
+  echo "=================================================================="
+  echo "$(t Running Ausführen): $*"
+  echo "=================================================================="
+  "$@"
+  local rc=$?
+  echo
+  if (( rc == 0 )); then
+    z --info --text="$(t "Finished successfully." "Erfolgreich abgeschlossen.")\n\n$(t "Details are shown in the terminal window." "Details stehen im Terminalfenster.")"
+  else
+    z --error --text="$(t "Failed (exit code $rc)." "Fehlgeschlagen (Exit-Code $rc).")\n\n$(t "The error message is shown in the terminal window." "Die Fehlermeldung steht im Terminalfenster.")"
+  fi
+  return $rc
+}
+
+# --- 2. step 1: prepare disk ---
+prepare_disk() {
+  local firmware=BIOS
+  [[ -d /sys/firmware/efi ]] && firmware=UEFI
+
+  # list disks and partitions (no loop, cdrom, nbd, zram devices)
+  local rows=() NAME TYPE SIZE FSTYPE MODEL
+  while read -r line; do
+    eval "$line"   # lsblk -P output: NAME="..." TYPE="..." ...
+    [[ "$TYPE" == disk || "$TYPE" == part ]] || continue
+    [[ "$SIZE" == 0B ]] && continue
+    rows+=("$NAME" "$(t "$TYPE" "$([[ $TYPE == disk ]] && echo Platte || echo Partition)")" "$SIZE" "${FSTYPE:--}" "${MODEL:--}")
+  done < <(lsblk -pPno NAME,TYPE,SIZE,FSTYPE,MODEL -e 7,11,43,252)
+
+  (( ${#rows[@]} )) || { z --error --text="$(t "No disk found." "Keine Platte gefunden.")"; return 1; }
+
+  local target
+  target=$(z --list --height=400 \
+    --text="$(t "Booted in <b>$firmware</b> mode.
+
+Select a <b>whole disk</b> (it will be wiped and partitioned automatically)
+or an <b>existing partition</b> (only LVM is created on it):" \
+"Gestartet im <b>$firmware</b>-Modus.
+
+Eine <b>ganze Platte</b> wählen (wird gelöscht und automatisch partitioniert)
+oder eine <b>vorhandene Partition</b> (darauf wird nur LVM angelegt):")" \
+    --column="$(t Device Gerät)" --column="$(t Type Typ)" --column="$(t Size Größe)" \
+    --column="$(t Filesystem Dateisystem)" --column="$(t Model Modell)" \
+    "${rows[@]}") || return 1
+  [[ -n "$target" ]] || { z --error --text="$(t "Nothing selected." "Nichts ausgewählt.")"; return 1; }
+  target="${target%%|*}"
+
+  # size suggestions depend on the target size
+  local bytes def_root def_prog
+  bytes=$(lsblk -bdno SIZE "$target")
+  if (( bytes < 100*1024**3 )); then def_root=20G; def_prog=0; else def_root=40G; def_prog=30G; fi
+
+  local root prog swap home
+  root=$(z --entry --text="$(t "Size of / (root):" "Größe von / (root):")" --entry-text="$def_root") || return 1
+  prog=$(z --entry --text="$(t "Size of /programs (flatpak/snap).
+Enter 0 for no programs volume:" "Größe von /programs (flatpak/snap).
+0 eingeben für kein programs-Volume:")" --entry-text="$def_prog") || return 1
+  swap=$(z --entry --text="$(t "Size of swap:
+(for hibernation at least the RAM size)" "Größe des Swap:
+(für den Ruhezustand mindestens so groß wie der RAM)")" --entry-text="1G") || return 1
+  home=$(z --entry --text="$(t "Percent of the remaining free space for /home (1-100):
+The rest stays free in the volume group as a reserve." "Prozent des restlichen freien Platzes für /home (1-100):
+Der Rest bleibt als Reserve in der Volume-Gruppe frei.")" --entry-text="80") || return 1
+
+  local layout=""
+  if [[ "$(lsblk -dno TYPE "$target")" == disk ]]; then
+    if [[ $firmware == UEFI ]]; then
+      layout="$(t "New GPT partition table: EFI system partition (1G) + LVM" "Neue GPT-Partitionstabelle: EFI-Systempartition (1G) + LVM")\n"
+    else
+      layout="$(t "New GPT partition table: BIOS boot partition (2M) + LVM" "Neue GPT-Partitionstabelle: BIOS-Boot-Partition (2M) + LVM")\n"
+    fi
+  fi
+
+  z --question --ok-label="$(t "Erase and continue" "Löschen und fortfahren")" --cancel-label="$(t Cancel Abbrechen)" \
+    --text="<b>$(t "ALL DATA ON $target WILL BE LOST." "ALLE DATEN AUF $target GEHEN VERLOREN.")</b>\n\n${layout}root: $root\nprograms: $prog\nswap: $swap\nhome: ${home}% $(t "of the remaining space" "des restlichen Platzes")\n\n$(t "Continue?" "Fortfahren?")" \
+    || { t "Cancelled." "Abgebrochen."; echo; return 1; }
+
+  run_step sudo env PARTITIONING_LANG="$PARTITIONING_LANG" WIZARD=1 ASSUME_YES=1 \
+    ROOT_SIZE="$root" PROGRAMS_SIZE="$prog" SWAP_SIZE="$swap" HOME_PERCENT="$home" \
+    "$DIR/linux-live-1.sh" "$target" || return 1
+
+  if mountpoint -q /target; then
+    z --info --text="$(t "Everything is formatted and mounted under /target.
+
+Next: start the installer and answer <b>Yes</b> to <b>Expert mode</b> at the partitioning step.
+
+When the installer pauses and asks you to write /etc/fstab, run this wizard again and choose step 2. Then continue the installation." \
+"Alles ist formatiert und unter /target eingehängt.
+
+Weiter: den Installer starten und beim Schritt Partitionierung den <b>Expertenmodus</b> mit <b>Ja</b> bestätigen.
+
+Wenn der Installer anhält und verlangt, /etc/fstab zu schreiben, diesen Assistenten erneut starten und Schritt 2 wählen. Danach die Installation fortsetzen.")"
+  elif (( $(numfmt --from=iec "$prog" 2>/dev/null || echo 1) == 0 )); then
+    z --info --text="$(t "Next: start the installation (manual partitioning / \"Something else\").
+
+No programs volume: after the installation you can reboot directly." \
+"Weiter: die Installation starten (manuelle Partitionierung / „Etwas anderes“).
+
+Kein programs-Volume: nach der Installation kann direkt neu gestartet werden.")"
+  else
+    z --info --text="$(t "Next: start the installation (manual partitioning / \"Something else\").
+
+<b>After the installation do NOT reboot</b>, choose \"Continue testing\" and run this wizard again (step 2)." \
+"Weiter: die Installation starten (manuelle Partitionierung / „Etwas anderes“).
+
+<b>Nach der Installation NICHT neu starten</b>, sondern „Weiter testen“ wählen und diesen Assistenten erneut starten (Schritt 2).")"
+  fi
+}
+
+# --- 3. step 2: during/after the installation ---
+after_install() {
+  if mountpoint -q /target; then
+    # expert-mode installer (e.g. Linux Mint 27): fstab, flatpak/snap, initramfs
+    z --question --text="$(t "Expert-mode installation detected (/target is mounted).
+
+This writes /etc/fstab of the new system, moves flatpak/snap to /programs (if present) and rebuilds the initramfs.
+
+Run it while the installer pauses and asks you to write /etc/fstab.
+
+Continue?" \
+"Installation im Expertenmodus erkannt (/target ist eingehängt).
+
+Das schreibt die /etc/fstab des neuen Systems, verschiebt flatpak/snap nach /programs (falls vorhanden) und baut die initramfs neu.
+
+Bitte ausführen, während der Installer anhält und verlangt, /etc/fstab zu schreiben.
+
+Fortfahren?")" || return 1
+    run_step sudo env PARTITIONING_LANG="$PARTITIONING_LANG" "$DIR/linux-live-target.sh"
+  else
+    z --question --text="$(t "This moves flatpak and snap data of the new installation to the programs volume.
+
+Run it only after the installation has finished and <b>before rebooting</b>.
+
+Continue?" \
+"Das verschiebt die flatpak- und snap-Daten der neuen Installation auf das programs-Volume.
+
+Nur ausführen, wenn die Installation abgeschlossen ist, und <b>vor dem Neustart</b>.
+
+Fortfahren?")" || return 1
+    run_step sudo env PARTITIONING_LANG="$PARTITIONING_LANG" "$DIR/linux-live-2.sh"
+  fi
+}
+
+# --- main menu (loops while the language button is used) ---
+while true; do
+  lang_button="$(t "Sprache: Deutsch" "Language: English")"
+  choice=$(z --list --radiolist --height=280 \
+    --text="$(t "What do you want to do?" "Was möchtest du tun?")" \
+    --extra-button="$lang_button" \
+    --column="" --column="$(t Step Schritt)" --column="$(t Description Beschreibung)" \
+    TRUE  1 "$(t "Before the installation: prepare disk and LVM" "Vor der Installation: Platte und LVM vorbereiten")" \
+    FALSE 2 "$(t "During/after the installation: fstab (expert mode), flatpak/snap" "Während/nach der Installation: fstab (Expertenmodus), flatpak/snap")")
+  rc=$?
+  if [[ "$choice" == "$lang_button" ]]; then
+    if [[ $PARTITIONING_LANG == de ]]; then PARTITIONING_LANG=en; else PARTITIONING_LANG=de; fi
+    export PARTITIONING_LANG
+    apply_keyboard
+    continue
+  fi
+  (( rc == 0 )) || finish 0
+  break
+done
+
+case "$choice" in
+  1) prepare_disk; finish $? ;;
+  2) after_install; finish $? ;;
+  *) finish 0 ;;
+esac

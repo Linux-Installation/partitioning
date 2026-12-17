@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Partitioning Wizard
+Name[de]=Partitionierungs-Assistent
+Comment=Prepare disk/LVM before installation, move flatpak/snap after installation
+Comment[de]=Platte/LVM vor der Installation vorbereiten, fstab und flatpak/snap danach
+Exec=/home/partitioning/partitioning-wizard.sh
+Icon=drive-harddisk
+Terminal=false
+Categories=System;
