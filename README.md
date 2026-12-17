@@ -33,6 +33,10 @@ The live-installer used since Linux Mint 27 cannot assign LVM volumes itself; it
 3. When the installer pauses and asks you to write `/etc/fstab`, run `sudo ./linux-live-target.sh` (or step 2 of the wizard). It writes `/target/etc/fstab` with UUIDs, moves flatpak/snap to `/programs` if present, and rebuilds the initramfs of the new system so it can activate LVM at boot.
 4. Continue the installation and reboot.
 
+## GRUB on LVM
+GRUB cannot write its environment block (`grubenv`) on LVM and marks "recordfail" as broken, which makes the boot menu wait on every start. `linux-live-target.sh` sets `recordfail_broken` to 0 in `/etc/grub.d/00_header` of the new system (see https://forums.linuxmint.com/viewtopic.php?t=287026). Disable with `RECORDFAIL_FIX=0` in `settings.conf`.
+Note: `/etc/grub.d/00_header` is a configuration file of the grub package; if a later grub update asks whether to keep the modified version, keep it.
+
 ## Refresh an existing installation (keeps /home)
 `linux-live-refresh.sh` (or "refresh" in the wizard) reinstalls over an existing LVM installation without touching `/home`:
 

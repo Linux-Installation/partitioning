@@ -8,7 +8,10 @@
 #   2. moves flatpak/snap to /programs if there is a programs volume (linux-live-2.sh),
 #   3. after a refresh (linux-live-refresh.sh): restores the selected system data
 #      from the backup in /home/.partitioning-refresh and checks the user IDs,
-#   4. rebuilds the initramfs of the new system, so it can activate LVM at boot.
+#   4. GRUB on LVM: disables "recordfail_broken", which otherwise forces a long boot menu
+#      timeout on every start (GRUB cannot write grubenv on LVM; RECORDFAIL_FIX=0 in
+#      settings.conf disables this, see https://forums.linuxmint.com/viewtopic.php?t=287026),
+#   5. rebuilds the initramfs of the new system, so it can activate LVM at boot.
 #
 # Settings from linux-live-1.sh / linux-live-refresh.sh are read from /tmp/partitioning-state.
 # RESTORE_ITEMS="network bluetooth ..." selects what to restore (default: ask).
@@ -140,13 +143,26 @@ if [[ -n "$old_users" ]]; then
   set -x
 fi
 
-# --- 4. initramfs with LVM support ---
+# --- chroot environment for steps 4 and 5 ---
 for fs in dev proc sys run; do
   if ! mountpoint -q "$TARGET/$fs"; then
     mount --bind "/$fs" "$TARGET/$fs"
     mounted+=("$TARGET/$fs")
   fi
 done
+
+# --- 4. GRUB on LVM: recordfail_broken ---
+recordfail_fix="$(sed -n 's/^[[:space:]]*RECORDFAIL_FIX[[:space:]]*=[[:space:]]*\([01]\).*/\1/p' "$DIR/settings.conf" 2>/dev/null | tail -n1)"
+if [[ "${RECORDFAIL_FIX:-${recordfail_fix:-1}}" == 1 && -f "$TARGET/etc/grub.d/00_header" ]] \
+   && grep -q 'recordfail_broken=1' "$TARGET/etc/grub.d/00_header"; then
+  sed -i "/recordfail_broken=/{s/1/0/}" "$TARGET/etc/grub.d/00_header"
+  # only regenerate if GRUB is already configured; otherwise the installer does it later
+  if [[ -f "$TARGET/boot/grub/grub.cfg" ]]; then
+    chroot "$TARGET" update-grub
+  fi
+fi
+
+# --- 5. initramfs ---
 chroot "$TARGET" update-initramfs -u -k all
 
 { set +x; } 2>/dev/null
