@@ -43,6 +43,8 @@ The wizard detects where the installation stands and only offers what fits:
 
 The button **All options** shows every step regardless of the state.
 
+When the volumes are prepared for an expert-mode installer, the wizard offers to start the installer directly in expert mode (`sudo live-installer-expert-mode`, i.e. `live-installer --expert-mode`). The partitioning page then shows an **Expert mode** button, so the question about LVM is not needed. The installer runs in its own session and keeps running when the wizard is closed.
+
 ## Default layout (new installation)
 
 | Logical volume | Default size | Mount point | Variable |

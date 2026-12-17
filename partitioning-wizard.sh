@@ -114,6 +114,39 @@ run_step() {
   return $rc
 }
 
+# --- start the Linux Mint / LMDE live-installer in expert mode ---
+# live-installer --expert-mode (wrapper live-installer-expert-mode) shows an "Expert mode"
+# button on the partitioning page, so the LVM question is not needed.
+installer_cmd() {
+  if command -v live-installer-expert-mode >/dev/null; then echo live-installer-expert-mode
+  elif command -v live-installer >/dev/null; then echo "live-installer --expert-mode"
+  fi
+}
+start_installer() {
+  if pgrep -x live-installer >/dev/null; then
+    z --info --text="$(t "The installer is already running." "Der Installer läuft bereits.")"
+    return 0
+  fi
+  local cmd; cmd="$(installer_cmd)"
+  [[ -n "$cmd" ]] || return 1
+  echo "$(t Starting Starte): sudo $cmd"
+  # own session, so the installer keeps running when this window is closed
+  # shellcheck disable=SC2086  # cmd may contain an option
+  setsid sudo $cmd >/dev/null 2>&1 < /dev/null &
+}
+# offer_installer <text>: shows the next steps and offers to start the installer right away
+offer_installer() {
+  local hint
+  hint="$1\n\n$(t "Started from here, the installer shows an <b>Expert mode</b> button at the partitioning step." "Von hier gestartet, zeigt der Installer beim Schritt Partitionierung einen Knopf <b>Expertenmodus</b>.")"
+  if [[ -n "$(installer_cmd)" ]] && ! pgrep -x live-installer >/dev/null; then
+    z --question --ok-label="$(t "Start installer (expert mode)" "Installer starten (Expertenmodus)")" \
+      --cancel-label="$(t Later Später)" --text="$hint" && start_installer
+  else
+    z --info --text="$1"
+  fi
+  return 0
+}
+
 # --- 2. step 1: prepare disk ---
 prepare_disk() {
   local firmware=BIOS
@@ -181,7 +214,7 @@ Der Rest bleibt als Reserve in der Volume-Gruppe frei.")" --entry-text="80") || 
     "$DIR/linux-live-1.sh" "$target" || return 1
 
   if mountpoint -q /target; then
-    z --info --text="$(t "Everything is formatted and mounted under /target.
+    offer_installer "$(t "Everything is formatted and mounted under /target.
 
 Next: start the installer and answer <b>Yes</b> to <b>Expert mode</b> at the partitioning step.
 
@@ -265,7 +298,7 @@ $(t "Free in VG" "Frei in der VG"): $(val FREE)" || return 1
   run_step sudo env "${envs[@]}" "$DIR/linux-live-refresh.sh" "$vg" || return 1
 
   if mountpoint -q /target; then
-    z --info --text="$(t "Next: start the installer and answer <b>Yes</b> to <b>Expert mode</b>.\n\nCreate your user with the <b>same user name</b> as before: $(val USERS)\n\nWhen the installer pauses, run this wizard again and choose step 2." "Weiter: den Installer starten und den <b>Expertenmodus</b> mit <b>Ja</b> bestätigen.\n\nDen Benutzer mit dem <b>gleichen Benutzernamen</b> wie vorher anlegen: $(val USERS)\n\nWenn der Installer anhält, diesen Assistenten erneut starten und Schritt 2 wählen.")"
+    offer_installer "$(t "Next: start the installer and answer <b>Yes</b> to <b>Expert mode</b>.\n\nCreate your user with the <b>same user name</b> as before: $(val USERS)\n\nWhen the installer pauses, run this wizard again and choose step 2." "Weiter: den Installer starten und den <b>Expertenmodus</b> mit <b>Ja</b> bestätigen.\n\nDen Benutzer mit dem <b>gleichen Benutzernamen</b> wie vorher anlegen: $(val USERS)\n\nWenn der Installer anhält, diesen Assistenten erneut starten und Schritt 2 wählen.")"
   else
     z --warning --text="$(t "Next: start the installer (manual partitioning) and assign the volumes.\n\n<b>Do NOT format /home!</b>\n\nCreate your user with the same user name as before: $(val USERS)" "Weiter: den Installer starten (manuelle Partitionierung) und die Volumes zuordnen.\n\n<b>/home auf KEINEN Fall formatieren!</b>\n\nDen Benutzer mit dem gleichen Benutzernamen wie vorher anlegen: $(val USERS)")"
   fi
@@ -375,7 +408,10 @@ while true; do
       --column="" --column="$(t Step Schritt)" --column="$(t Description Beschreibung)" "${rows[@]}")
   else
     # nothing to choose in this state: only a hint
-    choice=$(z --info --text="$text" --extra-button="$all_button" --extra-button="$lang_button")
+    start_button="$(t "Start installer (expert mode)" "Installer starten (Expertenmodus)")"
+    extra=()
+    [[ $state == prepared && -n "$(installer_cmd)" ]] && ! pgrep -x live-installer >/dev/null && extra=(--extra-button="$start_button")
+    choice=$(z --info --text="$text" "${extra[@]}" --extra-button="$all_button" --extra-button="$lang_button")
   fi
   rc=$?
   if [[ "$choice" == "$lang_button" ]]; then
@@ -383,6 +419,10 @@ while true; do
     export PARTITIONING_LANG
     apply_keyboard
     continue
+  fi
+  if [[ -n "${start_button:-}" && "$choice" == "$start_button" ]]; then
+    start_installer
+    finish 0
   fi
   if [[ "$choice" == "$all_button" ]]; then
     show_all=$(( ! show_all ))
