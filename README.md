@@ -31,6 +31,18 @@ A terminal window shows every executed command; the questions are asked in dialo
 - **Step 3:** refresh an existing installation (keeps `/home`)
 - **Step 2:** when the installer pauses (expert mode) or after the installation before rebooting (classic installer)
 
+The wizard detects where the installation stands and only offers what fits:
+
+| State | Offered |
+| ----- | ------- |
+| nothing prepared | step 1, and step 3 if an LVM volume group exists |
+| volumes mounted under `/target`, installer not started yet | hint to start the installer in expert mode |
+| installer paused, system copied to `/target` | step 2 |
+| step 2 done | hint to continue the installer and reboot |
+| prepared for a classic installer | step 2 (after the installation) |
+
+The button **All options** shows every step regardless of the state.
+
 ## Default layout (new installation)
 
 | Logical volume | Default size | Mount point | Variable |

@@ -333,6 +333,7 @@ mounted=()   # keep /target mounted for the installer
 cat > "$STATE" <<EOF
 VG=$VG
 MODE=refresh
+MOUNT_TARGET=$MOUNT_TARGET
 HOME_DEV=$home_dev
 SWAP_DEV=$new_swap
 BACKUP_DIR=$backup_rel
