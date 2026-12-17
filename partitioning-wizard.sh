@@ -132,12 +132,17 @@ start_installer() {
   echo "$(t Starting Starte): sudo $cmd"
   # own session, so the installer keeps running when this window is closed
   # shellcheck disable=SC2086  # cmd may contain an option
-  setsid sudo $cmd >/dev/null 2>&1 < /dev/null &
+  setsid sudo $cmd > /tmp/partitioning-installer-start.log 2>&1 < /dev/null &
+  sleep 3
+  if ! pgrep -x live-installer >/dev/null; then
+    z --error --text="$(t "The installer did not start." "Der Installer ist nicht gestartet.")\n\n$(t Details Details): /tmp/partitioning-installer-start.log\n\n$(tail -n 5 /tmp/partitioning-installer-start.log 2>/dev/null)"
+    return 1
+  fi
 }
 # offer_installer <text>: shows the next steps and offers to start the installer right away
 offer_installer() {
   local hint
-  hint="$1\n\n$(t "Started from here, the installer shows an <b>Expert mode</b> button at the partitioning step." "Von hier gestartet, zeigt der Installer beim Schritt Partitionierung einen Knopf <b>Expertenmodus</b>.")"
+  hint="$1\n\n$(t "Started from here, the installer shows the <b>Expert mode</b> button at the bottom left of the partitioning page; otherwise select the LVM partition, click Edit and answer Yes." "Von hier gestartet, zeigt der Installer auf der Seite Partitionierung unten links den Knopf <b>Expertenmodus</b>; sonst die LVM-Partition auswählen, Bearbeiten klicken und mit Ja antworten.")"
   if [[ -n "$(installer_cmd)" ]] && ! pgrep -x live-installer >/dev/null; then
     z --question --ok-label="$(t "Start installer (expert mode)" "Installer starten (Expertenmodus)")" \
       --cancel-label="$(t Later Später)" --text="$hint" && start_installer
@@ -216,12 +221,12 @@ Der Rest bleibt als Reserve in der Volume-Gruppe frei.")" --entry-text="80") || 
   if mountpoint -q /target; then
     offer_installer "$(t "Everything is formatted and mounted under /target.
 
-Next: start the installer and answer <b>Yes</b> to <b>Expert mode</b> at the partitioning step.
+Next: start the installer, choose manual partitioning as installation type and click <b>Expert mode</b> on the partitioning page.
 
 When the installer pauses and asks you to write /etc/fstab, run this wizard again and choose step 2. Then continue the installation." \
 "Alles ist formatiert und unter /target eingehängt.
 
-Weiter: den Installer starten und beim Schritt Partitionierung den <b>Expertenmodus</b> mit <b>Ja</b> bestätigen.
+Weiter: den Installer starten, als Installationsart die manuelle Partitionierung wählen und auf der Seite Partitionierung auf <b>Expertenmodus</b> klicken.
 
 Wenn der Installer anhält und verlangt, /etc/fstab zu schreiben, diesen Assistenten erneut starten und Schritt 2 wählen. Danach die Installation fortsetzen.")"
   elif (( $(numfmt --from=iec "$prog" 2>/dev/null || echo 1) == 0 )); then
@@ -298,7 +303,7 @@ $(t "Free in VG" "Frei in der VG"): $(val FREE)" || return 1
   run_step sudo env "${envs[@]}" "$DIR/linux-live-refresh.sh" "$vg" || return 1
 
   if mountpoint -q /target; then
-    offer_installer "$(t "Next: start the installer and answer <b>Yes</b> to <b>Expert mode</b>.\n\nCreate your user with the <b>same user name</b> as before: $(val USERS)\n\nWhen the installer pauses, run this wizard again and choose step 2." "Weiter: den Installer starten und den <b>Expertenmodus</b> mit <b>Ja</b> bestätigen.\n\nDen Benutzer mit dem <b>gleichen Benutzernamen</b> wie vorher anlegen: $(val USERS)\n\nWenn der Installer anhält, diesen Assistenten erneut starten und Schritt 2 wählen.")"
+    offer_installer "$(t "Next: start the installer, choose manual partitioning as installation type and click <b>Expert mode</b> on the partitioning page.\n\nCreate your user with the <b>same user name</b> as before: $(val USERS)\n\nWhen the installer pauses, run this wizard again and choose step 2." "Weiter: den Installer starten, als Installationsart die manuelle Partitionierung wählen und auf der Seite Partitionierung auf <b>Expertenmodus</b> klicken.\n\nDen Benutzer mit dem <b>gleichen Benutzernamen</b> wie vorher anlegen: $(val USERS)\n\nWenn der Installer anhält, diesen Assistenten erneut starten und Schritt 2 wählen.")"
   else
     z --warning --text="$(t "Next: start the installer (manual partitioning) and assign the volumes.\n\n<b>Do NOT format /home!</b>\n\nCreate your user with the same user name as before: $(val USERS)" "Weiter: den Installer starten (manuelle Partitionierung) und die Volumes zuordnen.\n\n<b>/home auf KEINEN Fall formatieren!</b>\n\nDen Benutzer mit dem gleichen Benutzernamen wie vorher anlegen: $(val USERS)")"
   fi
@@ -390,7 +395,7 @@ while true; do
         [[ -n "$(sudo vgs --noheadings -o vg_name 2>/dev/null)" ]] && rows+=(FALSE "${opt3[@]}")
         text="$(t "Nothing has been prepared yet. What do you want to do?" "Es ist noch nichts vorbereitet. Was möchtest du tun?")" ;;
       prepared)
-        text="$(t "The volumes are prepared and mounted under /target.\n\nNext: start the installer and answer <b>Yes</b> to <b>Expert mode</b>. When the installer pauses and asks you to write /etc/fstab, start this wizard again." "Die Volumes sind vorbereitet und unter /target eingehängt.\n\nWeiter: den Installer starten und den <b>Expertenmodus</b> mit <b>Ja</b> bestätigen. Wenn der Installer anhält und verlangt, /etc/fstab zu schreiben, diesen Assistenten erneut starten.")" ;;
+        text="$(t "The volumes are prepared and mounted under /target.\n\nNext: start the installer, choose manual partitioning as installation type and click <b>Expert mode</b> on the partitioning page. When the installer pauses and asks you to write /etc/fstab, start this wizard again." "Die Volumes sind vorbereitet und unter /target eingehängt.\n\nWeiter: den Installer starten, als Installationsart die manuelle Partitionierung wählen und auf der Seite Partitionierung auf <b>Expertenmodus</b> klicken. Wenn der Installer anhält und verlangt, /etc/fstab zu schreiben, diesen Assistenten erneut starten.")" ;;
       paused)
         rows=(TRUE "${opt2[@]}")
         text="$(t "The installer has copied the system and is waiting for the fstab:" "Der Installer hat das System kopiert und wartet auf die fstab:")" ;;

@@ -43,7 +43,7 @@ The wizard detects where the installation stands and only offers what fits:
 
 The button **All options** shows every step regardless of the state.
 
-When the volumes are prepared for an expert-mode installer, the wizard offers to start the installer directly in expert mode (`sudo live-installer-expert-mode`, i.e. `live-installer --expert-mode`). The partitioning page then shows an **Expert mode** button, so the question about LVM is not needed. The installer runs in its own session and keeps running when the wizard is closed.
+When the volumes are prepared for an expert-mode installer, the wizard offers to start the installer with `sudo live-installer-expert-mode` (i.e. `live-installer --expert-mode`). This does not skip any page: choose manual partitioning as installation type, then the partitioning page shows an **Expert mode** button at the bottom left, so you don't have to select the LVM partition, click Edit and answer the LVM question. The installer runs in its own session and keeps running when the wizard is closed.
 
 ## Default layout (new installation)
 
@@ -78,7 +78,7 @@ When the volumes are prepared for an expert-mode installer, the wizard offers to
 
 2. **Install**
    - *Expert-mode installer (Linux Mint 27 / LMDE live-installer):* it cannot assign LVM volumes itself and expects the target file systems under `/target`. `linux-live-1.sh` detects the live-installer (override with `MOUNT_TARGET=1|0`) and also formats the volumes and mounts them under `/target` (`/`, `/home`, `/programs`, EFI at `/boot/efi`).
-     Start the installer, answer **Yes** to *Expert mode*, and when it pauses and asks you to write `/etc/fstab`, run `sudo ./linux-live-target.sh` (or step 2 of the wizard). Then continue the installation.
+     Start the installer (`sudo live-installer-expert-mode`), choose manual partitioning as installation type and click **Expert mode** on the partitioning page (started without `--expert-mode`: select the LVM partition, click Edit and answer **Yes**). When it pauses and asks you to write `/etc/fstab`, run `sudo ./linux-live-target.sh` (or step 2 of the wizard). Then continue the installation.
    - *Classic installer* ("Something else" / manual partitioning): assign `linux-root` → ext4 `/`, `linux-programs` → ext4 `/programs` (if created), `linux-swap` → swap, `linux-home` → ext4 `/home`, the EFI partition → EFI system partition (BIOS: boot loader to the disk).
      With a programs volume: when the installation finishes, do **not** reboot; choose "Continue testing" and run `sudo ./linux-live-2.sh` (or step 2 of the wizard).
 

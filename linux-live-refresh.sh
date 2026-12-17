@@ -347,7 +347,7 @@ lvs "$VG" || true
 echo
 if [[ $MOUNT_TARGET == 1 ]]; then
   echo "$(t "Done. Everything is mounted under $TARGET." "Fertig. Alles ist unter $TARGET eingehängt.")"
-  echo "$(t "Next: start the installer, answer \"Yes\" to Expert mode. When it pauses, run step 2 of the wizard (or sudo $DIR/linux-live-target.sh)." "Weiter: Installer starten, den Expertenmodus mit „Ja“ bestätigen. Wenn er anhält, Schritt 2 im Assistenten ausführen (oder sudo $DIR/linux-live-target.sh).")"
+  echo "$(t "Next: start the installer (sudo live-installer-expert-mode), choose manual partitioning and click \"Expert mode\" on the partitioning page. When it pauses, run step 2 of the wizard (or sudo $DIR/linux-live-target.sh)." "Weiter: Installer starten (sudo live-installer-expert-mode), die manuelle Partitionierung wählen und auf der Seite Partitionierung auf „Expertenmodus“ klicken. Wenn er anhält, Schritt 2 im Assistenten ausführen (oder sudo $DIR/linux-live-target.sh).")"
 else
   echo "$(t "Done. In the installer assign the volumes and do NOT format /home ($home_dev)!" "Fertig. Im Installer die Volumes zuordnen und /home ($home_dev) auf KEINEN Fall formatieren!")"
 fi

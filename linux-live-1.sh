@@ -227,7 +227,8 @@ if [[ $mount_target == 1 ]]; then
     cat <<EOF
 Fertig. Alles ist formatiert und unter $TARGET eingehängt.
 Weiter:
-  1. Den Installer starten. Bei „Partitionierung“ den Expertenmodus mit „Ja“ bestätigen und weitermachen.
+  1. Den Installer starten (sudo live-installer-expert-mode), als Installationsart die manuelle
+     Partitionierung wählen und auf der Seite „Partitionierung“ auf „Expertenmodus“ klicken.
   2. Wenn der Installer anhält und verlangt, /etc/fstab zu schreiben, ausführen:
        sudo $(dirname "$(readlink -f "$0")")/linux-live-target.sh$wizard_hint
      Danach die Installation fortsetzen.
@@ -236,7 +237,8 @@ EOF
     cat <<EOF
 Done. Everything is formatted and mounted under $TARGET.
 Next:
-  1. Start the installer. At "Partitioning" answer "Yes" to Expert mode and continue.
+  1. Start the installer (sudo live-installer-expert-mode), choose manual partitioning as
+     installation type and click "Expert mode" on the "Partitioning" page.
   2. When the installer pauses and asks you to write /etc/fstab, run:
        sudo $(dirname "$(readlink -f "$0")")/linux-live-target.sh$wizard_hint
      Then continue the installation.
