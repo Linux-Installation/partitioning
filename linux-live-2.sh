@@ -26,10 +26,18 @@ source "$(dirname "$(readlink -f "$0")")/lang.sh"
 die() { echo "$(t ERROR FEHLER): $*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "$(t "Please run as root (sudo $0)." "Bitte als root ausführen (sudo $0).")"
-[[ -e "/dev/$VG/root" ]] || die "$(t "/dev/$VG/root not found. Set VG=<name> correctly." "/dev/$VG/root nicht gefunden. VG=<name> richtig setzen.")"
-if [[ ! -e "/dev/$VG/programs" ]]; then
-  echo "$(t "No programs volume in VG '$VG' (PROGRAMS_SIZE=0) - nothing to do." "Kein programs-Volume in der VG '$VG' (PROGRAMS_SIZE=0) - nichts zu tun.")"
-  exit 0
+if [[ -n "$TARGET_MOUNTED" ]]; then
+  # already mounted target (expert mode, refresh): decide by what is mounted, LV names may differ
+  if ! mountpoint -q "$PROG_MNT"; then
+    echo "$(t "No programs volume mounted at $PROG_MNT - nothing to do." "Kein programs-Volume unter $PROG_MNT eingehängt - nichts zu tun.")"
+    exit 0
+  fi
+else
+  [[ -e "/dev/$VG/root" ]] || die "$(t "/dev/$VG/root not found. Set VG=<name> correctly." "/dev/$VG/root nicht gefunden. VG=<name> richtig setzen.")"
+  if [[ ! -e "/dev/$VG/programs" ]]; then
+    echo "$(t "No programs volume in VG '$VG' (PROGRAMS_SIZE=0) - nothing to do." "Kein programs-Volume in der VG '$VG' (PROGRAMS_SIZE=0) - nichts zu tun.")"
+    exit 0
+  fi
 fi
 
 mounted=()
@@ -67,8 +75,17 @@ move_dir() {
   if [[ -L "$src" ]]; then
     rm "$src"                      # symlink from older script versions
   elif [[ -d "$src" ]]; then
-    local entries=("$src"/*)
-    (( ${#entries[@]} )) && mv -- "${entries[@]}" "$dst"/
+    local entries=("$src"/*) existing=("$dst"/*)
+    if (( ${#existing[@]} )); then
+      # kept /programs (refresh): its data wins, the installer's version is put aside
+      if (( ${#entries[@]} )); then
+        rm -rf "$src.installer-default"
+        mv -- "$src" "$src.installer-default"
+        echo "$(t "Kept existing /programs/$1, the new default is in /$1.installer-default" "Vorhandenes /programs/$1 behalten, die neue Vorgabe liegt in /$1.installer-default")"
+      fi
+    elif (( ${#entries[@]} )); then
+      mv -- "${entries[@]}" "$dst"/
+    fi
   fi
   mkdir -p "$src"
   printf '%-28s %-20s none %s 0 0\n' "/programs/$1" "/$1" "$BIND_OPTS" >> "$FSTAB"

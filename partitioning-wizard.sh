@@ -9,6 +9,8 @@
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 # shellcheck source=lang.sh
 source "$DIR/lang.sh"
+# shellcheck source=backup-items.sh
+source "$DIR/backup-items.sh"
 title() { t "Partitioning Wizard" "Partitionierungs-Assistent"; }
 
 # --- 1. make sure we run inside a terminal, so the user sees what happens ---
@@ -206,6 +208,69 @@ Kein programs-Volume: nach der Installation kann direkt neu gestartet werden.")"
   fi
 }
 
+# --- step 1b: refresh an existing installation (keeps /home) ---
+refresh_install() {
+  local vgs_list vg info
+  mapfile -t vgs_list < <(sudo vgs --noheadings -o vg_name,vg_size 2>/dev/null | awk '{print $1; print $2}')
+  (( ${#vgs_list[@]} )) || { z --error --text="$(t "No LVM volume group found." "Keine LVM-Volume-Gruppe gefunden.")"; return 1; }
+  if (( ${#vgs_list[@]} == 2 )); then
+    vg="${vgs_list[0]}"
+  else
+    vg=$(z --list --height=300 --text="$(t "Volume group of the old installation:" "Volume-Gruppe der alten Installation:")" \
+      --column=VG --column="$(t Size Größe)" "${vgs_list[@]}") || return 1
+    vg="${vg%%|*}"
+  fi
+
+  echo "$(t "Examining" "Untersuche") $vg ..."
+  info=$(sudo env PARTITIONING_LANG="$PARTITIONING_LANG" INFO_ONLY=1 "$DIR/linux-live-refresh.sh" "$vg" 2>&1) \
+    || { z --error --text="$(t "The old installation could not be examined:" "Die alte Installation konnte nicht untersucht werden:")\n\n$info"; return 1; }
+  val() { sed -n "s/^$1=//p" <<< "$info" | head -n1; }
+  local prog; prog="$(val PROGRAMS)"; prog="${prog%% *}"
+
+  z --info --text="$(t "Found" "Gefunden"): <b>$(val OLD_NAME)</b>  (VG $vg)
+
+/          $(val ROOT)
+/home      $(val HOME)   <b>$(t "will NOT be touched" "wird NICHT angefasst")</b>
+/programs  $(val PROGRAMS)
+swap       $(val SWAP)
+/boot/efi  $(val ESP)
+$(t "Users" "Benutzer"): $(val USERS)
+$(t "Free in VG" "Frei in der VG"): $(val FREE)" || return 1
+
+  local keep_programs=no keep_layout=yes root="" swap="" psize=""
+  if [[ -n "$prog" ]]; then
+    z --question --text="$(t "Keep the content of /programs (flatpak/snap)?" "Inhalt von /programs (flatpak/snap) behalten?")" && keep_programs=yes
+  fi
+  if ! z --question --text="$(t "Keep the partitions and volume sizes?\n\n(No: / and swap$([[ $keep_programs == no ]] && echo " and /programs") are recreated with new sizes; /home stays untouched.)" "Partitionen und Volume-Größen beibehalten?\n\n(Nein: / und Swap$([[ $keep_programs == no ]] && echo " und /programs") werden mit neuen Größen angelegt; /home bleibt unverändert.)")"; then
+    keep_layout=no
+    root=$(z --entry --text="$(t "New size of / (root):" "Neue Größe von / (root):")" --entry-text="40G") || return 1
+    swap=$(z --entry --text="$(t "New size of swap (0 = none):" "Neue Größe des Swap (0 = keiner):")" --entry-text="1G") || return 1
+    if [[ $keep_programs == no ]]; then
+      psize=$(z --entry --text="$(t "Size of /programs (0 = none):" "Größe von /programs (0 = keins):")" --entry-text="0") || return 1
+    fi
+  fi
+
+  local rows=() id items
+  for id in $BACKUP_DEFAULT; do rows+=(TRUE "$id" "$(item_label "$id")"); done
+  items=$(z --list --checklist --height=420 --separator=" " \
+    --text="$(t "Save this system data (outside /home) to /home/.partitioning-refresh?\nNothing selected = no backup." "Diese Systemdaten (außerhalb von /home) nach /home/.partitioning-refresh sichern?\nNichts ausgewählt = keine Sicherung.")" \
+    --column="" --column=ID --column="$(t Content Inhalt)" "${rows[@]}") || return 1
+
+  z --question --ok-label="$(t "Format / and continue" "/ formatieren und fortfahren")" --cancel-label="$(t Cancel Abbrechen)" \
+    --text="<b>$(t "/ (root) will be formatted - all programs and settings outside /home are lost." "/ (root) wird formatiert - alle Programme und Einstellungen außerhalb von /home gehen verloren.")</b>\n\n/home: $(t "stays untouched" "bleibt unverändert")\n/programs: $([[ -z "$prog" ]] && echo - || { [[ $keep_programs == yes ]] && t keep behalten || t format formatieren; })\n$(t "Layout" "Aufteilung"): $([[ $keep_layout == yes ]] && t "unchanged" "unverändert" || echo "/ $root, swap $swap${psize:+, programs $psize}")\n$(t "Backup" "Sicherung"): ${items:-$(t none keine)}\n\n$(t "Continue?" "Fortfahren?")" \
+    || { t "Cancelled." "Abgebrochen."; echo; return 1; }
+
+  local envs=(PARTITIONING_LANG="$PARTITIONING_LANG" ASSUME_YES=1 KEEP_PROGRAMS="$keep_programs" KEEP_LAYOUT="$keep_layout" BACKUP_ITEMS="$items")
+  [[ $keep_layout == no ]] && envs+=(ROOT_SIZE="$root" SWAP_SIZE="$swap" PROGRAMS_SIZE="${psize:-0}")
+  run_step sudo env "${envs[@]}" "$DIR/linux-live-refresh.sh" "$vg" || return 1
+
+  if mountpoint -q /target; then
+    z --info --text="$(t "Next: start the installer and answer <b>Yes</b> to <b>Expert mode</b>.\n\nCreate your user with the <b>same user name</b> as before: $(val USERS)\n\nWhen the installer pauses, run this wizard again and choose step 2." "Weiter: den Installer starten und den <b>Expertenmodus</b> mit <b>Ja</b> bestätigen.\n\nDen Benutzer mit dem <b>gleichen Benutzernamen</b> wie vorher anlegen: $(val USERS)\n\nWenn der Installer anhält, diesen Assistenten erneut starten und Schritt 2 wählen.")"
+  else
+    z --warning --text="$(t "Next: start the installer (manual partitioning) and assign the volumes.\n\n<b>Do NOT format /home!</b>\n\nCreate your user with the same user name as before: $(val USERS)" "Weiter: den Installer starten (manuelle Partitionierung) und die Volumes zuordnen.\n\n<b>/home auf KEINEN Fall formatieren!</b>\n\nDen Benutzer mit dem gleichen Benutzernamen wie vorher anlegen: $(val USERS)")"
+  fi
+}
+
 # --- 3. step 2: during/after the installation ---
 after_install() {
   if mountpoint -q /target; then
@@ -224,7 +289,18 @@ Das schreibt die /etc/fstab des neuen Systems, verschiebt flatpak/snap nach /pro
 Bitte ausführen, während der Installer anhält und verlangt, /etc/fstab zu schreiben.
 
 Fortfahren?")" || return 1
-    run_step sudo env PARTITIONING_LANG="$PARTITIONING_LANG" "$DIR/linux-live-target.sh"
+    local restore_env=()
+    if grep -q '^BACKUP_DIR=.\+' /tmp/partitioning-state 2>/dev/null; then
+      local rows=() id sel
+      for id in $RESTORE_DEFAULT usr-local opt root-home; do
+        rows+=("$([[ " $RESTORE_DEFAULT " == *" $id "* ]] && echo TRUE || echo FALSE)" "$id" "$(item_label "$id")")
+      done
+      sel=$(z --list --checklist --height=380 --separator=" " \
+        --text="$(t "Restore from the backup of the old system:" "Aus der Sicherung des alten Systems wiederherstellen:")" \
+        --column="" --column=ID --column="$(t Content Inhalt)" "${rows[@]}") || return 1
+      restore_env=(RESTORE_ITEMS="$sel")
+    fi
+    run_step sudo env PARTITIONING_LANG="$PARTITIONING_LANG" "${restore_env[@]}" "$DIR/linux-live-target.sh"
   else
     z --question --text="$(t "This moves flatpak and snap data of the new installation to the programs volume.
 
@@ -243,12 +319,13 @@ Fortfahren?")" || return 1
 # --- main menu (loops while the language button is used) ---
 while true; do
   lang_button="$(t "Sprache: Deutsch" "Language: English")"
-  choice=$(z --list --radiolist --height=280 \
+  choice=$(z --list --radiolist --height=320 \
     --text="$(t "What do you want to do?" "Was möchtest du tun?")" \
     --extra-button="$lang_button" \
     --column="" --column="$(t Step Schritt)" --column="$(t Description Beschreibung)" \
     TRUE  1 "$(t "Before the installation: prepare disk and LVM" "Vor der Installation: Platte und LVM vorbereiten")" \
-    FALSE 2 "$(t "During/after the installation: fstab (expert mode), flatpak/snap" "Während/nach der Installation: fstab (Expertenmodus), flatpak/snap")")
+    FALSE 3 "$(t "Before the installation: refresh an existing installation (keeps /home)" "Vor der Installation: vorhandene Installation auffrischen (/home bleibt)")" \
+    FALSE 2 "$(t "During/after the installation: fstab (expert mode), flatpak/snap, restore" "Während/nach der Installation: fstab (Expertenmodus), flatpak/snap, Wiederherstellung")")
   rc=$?
   if [[ "$choice" == "$lang_button" ]]; then
     if [[ $PARTITIONING_LANG == de ]]; then PARTITIONING_LANG=en; else PARTITIONING_LANG=de; fi
@@ -263,5 +340,6 @@ done
 case "$choice" in
   1) prepare_disk; finish $? ;;
   2) after_install; finish $? ;;
+  3) refresh_install; finish $? ;;
   *) finish 0 ;;
 esac

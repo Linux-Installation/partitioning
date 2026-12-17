@@ -24,10 +24,10 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/sysroot/home/partitioning" "$tmp/out/$workdir"
-for f in linux-live-1.sh linux-live-2.sh linux-live-target.sh partitioning-wizard.sh Partitioning-Wizard.desktop; do
+for f in linux-live-1.sh linux-live-2.sh linux-live-target.sh linux-live-refresh.sh partitioning-wizard.sh Partitioning-Wizard.desktop; do
   install -m 755 "$src/$f" "$tmp/sysroot/home/partitioning/$f"
 done
-for f in lang.sh settings.conf README.md; do
+for f in lang.sh backup-items.sh settings.conf README.md; do
   install -m 644 "$src/$f" "$tmp/sysroot/home/partitioning/$f"
 done
 

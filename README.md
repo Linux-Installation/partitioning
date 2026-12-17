@@ -33,6 +33,20 @@ The live-installer used since Linux Mint 27 cannot assign LVM volumes itself; it
 3. When the installer pauses and asks you to write `/etc/fstab`, run `sudo ./linux-live-target.sh` (or step 2 of the wizard). It writes `/target/etc/fstab` with UUIDs, moves flatpak/snap to `/programs` if present, and rebuilds the initramfs of the new system so it can activate LVM at boot.
 4. Continue the installation and reboot.
 
+## Refresh an existing installation (keeps /home)
+`linux-live-refresh.sh` (or "refresh" in the wizard) reinstalls over an existing LVM installation without touching `/home`:
+
+- finds the old system in the volume group (any LV names, e.g. Ubuntu's `root`, `home`, `swap_1`) and reads its fstab
+- refuses to run if `/home` is not a separate volume; the home volume is never formatted, removed or resized (every destructive command is checked against it)
+- asks whether to keep the content of `/programs`, and whether to keep the partitions and volume sizes (otherwise `/`, swap and, if not kept, `/programs` are recreated with new sizes)
+- optionally saves system data that is not in `/home` to `/home/.partitioning-refresh/<date>/` (root only):
+  network connections incl. Wi-Fi/VPN passwords, Bluetooth pairings, SSH host keys, printers, user crontabs, `/root`, `/usr/local`, `/opt`, APT sources, the complete `/etc` and lists of installed packages, flatpaks and snaps
+- formats `/` and swap and, for expert-mode installers, mounts everything under `/target`
+
+Then install as usual; create the user with the **same user name** as before. At the installer's pause, step 2 (`linux-live-target.sh`) also restores the selected items (default: network, Bluetooth, SSH host keys, printers, crontabs; `RESTORE_ITEMS=...`) and warns if a user's UID changed. APT sources, `/etc` and the package lists are only kept for reference, since restoring them blindly can break a newer release.
+
+Non-interactive: `ASSUME_YES=1 KEEP_PROGRAMS=yes|no KEEP_LAYOUT=yes|no BACKUP_ITEMS="..." sudo -E ./linux-live-refresh.sh <VG>`; `INFO_ONLY=1` only shows what was found.
+
 ## Graphical wizard
 `partitioning-wizard.sh` (or the launcher `Partitioning-Wizard.desktop`) does both steps with dialog windows (zenity):
 open the folder `/home/partitioning` in the file manager and double-click it.
@@ -75,34 +89,29 @@ All steps happen in the live environment.
    A backup of the original file is saved as `/etc/fstab.bak-partitioning`. The script refuses to run a second time on the same installation.
 5. Reboot.
 
-## [Optional] Ventoy / iVentoy live injection
-With [Ventoy](https://www.ventoy.net/en/doc_live_injection.html) or [iVentoy](https://www.iventoy.com/en/doc_live_injection.html) the scripts can be injected into the live system, where they appear in `/home/partitioning`.
-The archive has to be built with [ventoy/LiveInjection](https://github.com/ventoy/LiveInjection) (a plain tar.gz of the scripts does not work):
+## [Optional] Ventoy live injection
+With [Ventoy](https://github.com/ventoy) you can inject the scripts into the live environment (see https://www.ventoy.net/en/doc_live_injection.html).
+Use the `partition-vX.tar.gz` file from the releases. The files will appear in `/home` (every distribution uses its own live username).
 
-```bash
-git clone https://github.com/ventoy/LiveInjection
-./build-live-injection.sh LiveInjection live_injection.tar.gz
-```
-
-**Ventoy:** copy `live_injection.tar.gz` and the ISO to the Ventoy partition and create `ventoy/ventoy.json`:
+Create a directory `ventoy` on the ISO partition with a file `ventoy.json`:
 ```json
 {
     "injection": [
         {
             "image": "/nameofyouriso.iso",
-            "archive": "/live_injection.tar.gz"
+            "archive": "/partition-vX.tar.gz"
         }
     ]
 }
 ```
-
-**iVentoy:** select `live_injection.tar.gz` as "Injection File" of the ISO.
-iVentoy seems to keep the file in memory: after replacing the archive, restart iVentoy.
-
-Used with Linux Mint 27 Cinnamon via iVentoy.
+Replace `nameofyouriso` and `partition-vX` with your actual file names and copy both files to the ISO partition.
 
 ## Migrating from older versions
 Older versions of `linux-live-2.sh` linked `/var/lib/flatpak` with a symlink. The new version uses a bind mount for flatpak and snap alike. Existing installations keep working and don't need to be changed.
+
+## iVentoy
+iVentoy supports the same `live_injection.tar.gz` (Linux live injection). Assign it in the ISO's "Injection File" setting.
+Note: iVentoy seems to keep the file in memory - after replacing the archive, restart iVentoy.
 
 ## Language
 All scripts and the wizard speak German and English. The language is chosen in this order:
