@@ -11,7 +11,7 @@ DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 source "$DIR/lang.sh"
 # shellcheck source=backup-items.sh
 source "$DIR/backup-items.sh"
-title() { t "Partitioning Wizard" "Partitionierungs-Assistent"; }
+title() { echo "$(t "Partitioning Wizard" "Partitionierungs-Assistent") $PARTITIONING_VERSION"; }
 
 # --- 1. make sure we run inside a terminal, so the user sees what happens ---
 if [[ ! -t 1 && -z "${WIZARD_IN_TERMINAL:-}" ]]; then

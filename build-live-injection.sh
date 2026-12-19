@@ -30,6 +30,12 @@ done
 for f in lang.sh backup-items.sh settings.conf README.md; do
   install -m 644 "$src/$f" "$tmp/sysroot/home/partitioning/$f"
 done
+# version shown by the wizard and written to the log: VERSION=... or git describe
+version="${VERSION:-$(git -C "$src" describe --tags --always --dirty 2>/dev/null || true)}"
+version="${version:-unknown} ($(date -u +%Y-%m-%d))"
+echo "$version" > "$tmp/sysroot/home/partitioning/VERSION"
+chmod 644 "$tmp/sysroot/home/partitioning/VERSION"
+echo "Version: $version"
 
 tar -C "$tmp" --owner=0 --group=0 --numeric-owner -czf "$tmp/out/$workdir/sysroot.tar.gz" sysroot
 cp -a "$li/internal/distro" "$li/internal/hook.sh" "$tmp/out/$workdir/"

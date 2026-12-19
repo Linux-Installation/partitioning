@@ -56,11 +56,14 @@ t() {
 # /tmp/partitioning.log; linux-live-target.sh and linux-live-2.sh put it into the new
 # system as /var/log/partitioning.log. Nested calls (target -> linux-live-2.sh) log once.
 PARTITIONING_LOG=/tmp/partitioning.log
+# version of the scripts, written by build-live-injection.sh (missing in a git checkout)
+PARTITIONING_VERSION="$(head -n1 "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/VERSION" 2>/dev/null || true)"
+PARTITIONING_VERSION="${PARTITIONING_VERSION:-dev}"
 start_log() {
   [[ -n "${_PARTITIONING_LOGGING:-}" ]] && return 0
   export _PARTITIONING_LOGGING=1
   touch "$PARTITIONING_LOG" 2>/dev/null || return 0
   [[ $EUID -eq 0 ]] && chmod 666 "$PARTITIONING_LOG"   # the wizard (user) appends too
   exec > >(tee -a "$PARTITIONING_LOG") 2>&1
-  echo "===== $(date '+%F %T') $0 $*"
+  echo "===== $(date '+%F %T') $0 $*  [version $PARTITIONING_VERSION]"
 }
