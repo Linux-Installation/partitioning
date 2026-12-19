@@ -329,14 +329,23 @@ Bitte ausführen, während der Installer anhält und verlangt, /etc/fstab zu sch
 
 Fortfahren?")" || return 1
     local restore_env=()
-    if grep -q '^BACKUP_DIR=.\+' /tmp/partitioning-state 2>/dev/null; then
-      local rows=() id sel
+    local backup_rel
+    backup_rel=$(sed -n 's/^BACKUP_DIR=//p' /tmp/partitioning-state 2>/dev/null | tail -n1)
+    if [[ -n "$backup_rel" ]]; then
+      # only what is really in the backup (the folder is readable for root only)
+      local present rows=() id sel
+      present=" $(sudo ls "/target/home/$backup_rel" 2>/dev/null | sed -n 's/\.tar\.gz$//p' | tr '\n' ' ') "
       for id in $RESTORE_DEFAULT usr-local opt root-home; do
+        [[ "$present" == *" $id "* ]] || continue
         rows+=("$([[ " $RESTORE_DEFAULT " == *" $id "* ]] && echo TRUE || echo FALSE)" "$id" "$(item_label "$id")")
       done
-      sel=$(z --list --checklist --height=380 --separator=" " \
-        --text="$(t "Restore from the backup of the old system:" "Aus der Sicherung des alten Systems wiederherstellen:")" \
-        --column="" --column=ID --column="$(t Content Inhalt)" "${rows[@]}") || return 1
+      if (( ${#rows[@]} )); then
+        sel=$(z --list --checklist --height=380 --separator=" " \
+          --text="$(t "<b>Copy back into the new system</b>\n(the backup itself stays in /home/$backup_rel)" "<b>Ins neue System zurückspielen</b>\n(die Sicherung selbst bleibt in /home/$backup_rel erhalten)")" \
+          --column="" --column=ID --column="$(t Content Inhalt)" "${rows[@]}") || return 1
+      else
+        sel=""
+      fi
       restore_env=(RESTORE_ITEMS="$sel")
     fi
     run_step sudo env PARTITIONING_LANG="$PARTITIONING_LANG" "${restore_env[@]}" "$DIR/linux-live-target.sh"

@@ -128,7 +128,7 @@ if [[ -n "$backup_rel" && -d "$TARGET/home/$backup_rel" ]]; then
   if [[ -z "${RESTORE_ITEMS+x}" ]]; then
     RESTORE_ITEMS=""
     echo
-    echo "$(t "Backup of the old system" "Sicherung des alten Systems"): /home/$backup_rel"
+    echo "$(t "Copy back into the new system (the backup itself stays in /home/$backup_rel):" "Ins neue System zurückspielen (die Sicherung selbst bleibt in /home/$backup_rel erhalten):")"
     for id in $RESTORE_DEFAULT usr-local opt root-home; do
       [[ -f "$bdir/$id.tar.gz" ]] || continue
       def=n; [[ " $RESTORE_DEFAULT " == *" $id "* ]] && def=y
