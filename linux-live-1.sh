@@ -38,6 +38,7 @@ GUID_BIOS="21686148-6449-6E6F-744E-656564454649"
 GUID_LVM="E6D6D379-F507-44C2-A23C-238F2A3DF928"
 
 source "$(dirname "$(readlink -f "$0")")/lang.sh"
+start_log "$@"
 die() { echo "$(t ERROR FEHLER): $*" >&2; exit 1; }
 to_bytes() {
   numfmt --from=iec "$1" 2>/dev/null || die "$(t "Invalid size: $1 (use e.g. 40G)" "Ungültige Größe: $1 (z. B. 40G verwenden)")"; }

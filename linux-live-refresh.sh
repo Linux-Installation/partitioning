@@ -25,6 +25,7 @@ shopt -s nullglob
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 # shellcheck source=lang.sh
 source "$DIR/lang.sh"
+start_log "$@"
 # shellcheck source=backup-items.sh
 source "$DIR/backup-items.sh"
 
@@ -270,6 +271,7 @@ if [[ -n "$BACKUP_ITEMS" ]]; then
     tar -C "$OLD" --numeric-owner -czpf "$bdir/$id.tar.gz" "${paths[@]}" || echo "WARNING: $id"
   done
   echo "$old_name" > "$bdir/source-system.txt"
+  cp "$PARTITIONING_LOG" "$bdir/partitioning.log" 2>/dev/null || true   # completed by step 2
   umount "$HOMEMNT"; unset 'mounted[${#mounted[@]}-1]'
 fi
 umount "$OLD"; unset 'mounted[${#mounted[@]}-1]'

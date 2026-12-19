@@ -114,6 +114,9 @@ With a classic installer, do **not** let the installer format `/home`.
 
 Non-interactive: `sudo ASSUME_YES=1 KEEP_PROGRAMS=yes|no KEEP_LAYOUT=yes|no BACKUP_ITEMS="..." ./linux-live-refresh.sh <VG>`; `INFO_ONLY=1` only shows what was found.
 
+## Log
+All scripts copy their complete output (including the executed commands) to `/tmp/partitioning.log` in the live system. Step 2 puts it into the new system as `/var/log/partitioning.log`, after a refresh also next to the backup in `/home/.partitioning-refresh/<date>/`.
+
 ## [Optional] Ventoy / iVentoy live injection
 With [Ventoy](https://www.ventoy.net/en/doc_live_injection.html) or [iVentoy](https://www.iventoy.com/en/doc_live_injection.html) the scripts can be injected into the live system, where they appear in `/home/partitioning`.
 The archive has to be built with [ventoy/LiveInjection](https://github.com/ventoy/LiveInjection) (a plain tar.gz of the scripts does not work):

@@ -51,3 +51,16 @@ unset _lang_dir
 t() {
   if [[ "$PARTITIONING_LANG" == de ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi
 }
+
+# start_log: copies all further output (including the >>> command lines) to
+# /tmp/partitioning.log; linux-live-target.sh and linux-live-2.sh put it into the new
+# system as /var/log/partitioning.log. Nested calls (target -> linux-live-2.sh) log once.
+PARTITIONING_LOG=/tmp/partitioning.log
+start_log() {
+  [[ -n "${_PARTITIONING_LOGGING:-}" ]] && return 0
+  export _PARTITIONING_LOGGING=1
+  touch "$PARTITIONING_LOG" 2>/dev/null || return 0
+  [[ $EUID -eq 0 ]] && chmod 666 "$PARTITIONING_LOG"   # the wizard (user) appends too
+  exec > >(tee -a "$PARTITIONING_LOG") 2>&1
+  echo "===== $(date '+%F %T') $0 $*"
+}

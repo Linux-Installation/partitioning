@@ -99,12 +99,15 @@ apply_keyboard
 
 # Shows the command, runs it, and reports the result in a dialog
 run_step() {
-  echo
-  echo "=================================================================="
-  echo "$(t Running Ausführen): $*"
-  echo "=================================================================="
+  {
+    echo
+    echo "=================================================================="
+    echo "$(t Running Ausführen): $*"
+    echo "=================================================================="
+  } | tee -a "$PARTITIONING_LOG"
   "$@"
   local rc=$?
+  echo "===== $(t "exit code" "Exit-Code") $rc" >> "$PARTITIONING_LOG" 2>/dev/null
   echo
   if (( rc == 0 )); then
     z --info --text="$(t "Finished successfully." "Erfolgreich abgeschlossen.")\n\n$(t "Details are shown in the terminal window." "Details stehen im Terminalfenster.")"

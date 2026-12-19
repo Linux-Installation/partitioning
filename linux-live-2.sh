@@ -23,6 +23,7 @@ MARKER="# partitioning: bind mounts to /programs"
 BIND_OPTS="bind,x-systemd.requires-mounts-for=/programs"
 
 source "$(dirname "$(readlink -f "$0")")/lang.sh"
+start_log "$@"
 die() { echo "$(t ERROR FEHLER): $*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "$(t "Please run as root (sudo $0)." "Bitte als root ausführen (sudo $0).")"
@@ -114,5 +115,9 @@ echo "$(t "New fstab entries:" "Neue fstab-Einträge:")"
 awk -v m="$MARKER" '$0 == m {f=1} f' "$FSTAB"
 echo
 echo "$(t "Done (backup: /etc/fstab.bak-partitioning)." "Fertig (Sicherung: /etc/fstab.bak-partitioning).")"
-[[ -z "$TARGET_MOUNTED" ]] && echo "$(t "You can reboot now." "Jetzt kann neu gestartet werden.")"
+if [[ -z "$TARGET_MOUNTED" ]]; then
+  echo "$(t "Log" "Protokoll"): /var/log/partitioning.log"
+  echo "$(t "You can reboot now." "Jetzt kann neu gestartet werden.")"
+  cp "$PARTITIONING_LOG" "$ROOT_MNT/var/log/partitioning.log" 2>/dev/null || true
+fi
 exit 0
