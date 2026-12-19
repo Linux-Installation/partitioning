@@ -25,7 +25,7 @@ shopt -s nullglob
 DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 # shellcheck source=lang.sh
 source "$DIR/lang.sh"
-start_log "$@"
+[[ "${INFO_ONLY:-}" == 1 ]] || start_log "$@"
 # shellcheck source=backup-items.sh
 source "$DIR/backup-items.sh"
 
@@ -108,6 +108,8 @@ while read -r line; do
   esac
   [[ "$fstype" == swap ]] && swap_dev="$dev"
 done < "$OLD/etc/fstab"
+# the old fstab keeps the mount options (e.g. noatime) for linux-live-target.sh
+cp "$OLD/etc/fstab" /tmp/partitioning-fstab-old
 # bind mounts of the old installation into /programs are recreated by linux-live-target.sh
 sed -i '/[[:space:]]bind[,[:space:]]/d; /,bind[,[:space:]]/d' "$EXTRA_FSTAB"
 
@@ -264,7 +266,11 @@ if [[ -n "$BACKUP_ITEMS" ]]; then
       continue
     fi
     paths=()
-    for p in $(item_field "$id" 3); do
+    # read the patterns without glob expansion; they are expanded below, inside $OLD
+    # (an unquoted $(item_field ...) expanded them in the current directory, where
+    # nullglob dropped them: netplan connections and SSH host keys were never saved)
+    read -ra patterns <<< "$(item_field "$id" 3)"
+    for p in "${patterns[@]}"; do
       for m in "$OLD"/$p; do paths+=("${m#"$OLD"/}"); done
     done
     (( ${#paths[@]} )) || continue

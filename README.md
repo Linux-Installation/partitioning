@@ -86,7 +86,7 @@ When the volumes are prepared for an expert-mode installer, the wizard offers to
 
 ## What step 2 does
 `linux-live-target.sh` (expert mode), run while the installer pauses:
-- writes `/target/etc/fstab` with UUIDs of everything mounted under `/target` plus swap
+- writes `/target/etc/fstab` with UUIDs of everything mounted under `/target` plus swap; after a refresh with the mount options of the old installation (e.g. `noatime`)
 - moves flatpak (`/var/lib/flatpak`) and, if installed, snap (`/snap`, `/var/lib/snapd`, `/var/snap`) to `/programs` and adds bind mounts (via `linux-live-2.sh`); data already on a kept `/programs` wins, the installer's version is put aside as `<dir>.installer-default`
 - after a refresh: restores the selected system data, carries over other fstab entries and checks the users (see below)
 - **GRUB on LVM:** GRUB cannot write its environment block (`grubenv`) on LVM and marks "recordfail" as broken, which makes the boot menu wait on every start. Step 2 sets `recordfail_broken` to 0 in `/etc/grub.d/00_header` of the new system (see https://forums.linuxmint.com/viewtopic.php?t=287026; `RECORDFAIL_FIX=0` disables it). If a later grub update asks whether to keep the modified file, keep it.

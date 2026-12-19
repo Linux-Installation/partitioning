@@ -78,6 +78,14 @@ else
         /boot/efi) opts="umask=0077";        pass=1 ;;
         *)         opts="defaults";          pass=2 ;;
       esac
+      # refresh: keep the options of the old installation for the same mount point (e.g. noatime)
+      if [[ -s /tmp/partitioning-fstab-old ]]; then
+        old=$(awk -v m="$rel" '$1 !~ /^#/ && $2 == m {print $4, $6; exit}' /tmp/partitioning-fstab-old)
+        if [[ -n "$old" ]]; then
+          opts="${old%% *}"
+          [[ "${old##* }" =~ ^[0-9]$ ]] && pass="${old##* }"
+        fi
+      fi
       printf 'UUID=%-38s %-14s %-7s %-10s 0 %s\n' "$uuid" "$rel" "$fstype" "$opts" "$pass"
     done < <(findmnt -rn -R -o SOURCE,TARGET,FSTYPE "$TARGET")
     swapdev="$(state SWAP_DEV)"
@@ -200,20 +208,6 @@ if [[ -n "$old_ids" ]]; then
       fi
     fi
   done
-  set -x
-fi
-
-# --- computer name: compare with the old system ---
-old_hostname="$(state OLD_HOSTNAME)"
-if [[ -n "$old_hostname" ]]; then
-  new_hostname=$(head -n1 "$TARGET/etc/hostname" 2>/dev/null | tr -d '[:space:]')
-  { set +x; } 2>/dev/null
-  if [[ "$new_hostname" == "$old_hostname" ]]; then
-    echo "$(t "Computer name: $new_hostname (as before)" "Rechnername: $new_hostname (wie vorher)")"
-  else
-    echo "$(t "Note: computer name is now '$new_hostname', before it was '$old_hostname'." "Hinweis: Der Rechnername ist jetzt '$new_hostname', vorher war es '$old_hostname'.")"
-    echo "  $(t "To change it after the first start:" "Ändern nach dem ersten Start:") sudo hostnamectl set-hostname $old_hostname"
-  fi
   set -x
 fi
 

@@ -71,13 +71,15 @@ grep -qE '[[:space:]]/programs[[:space:]]' "$FSTAB" \
 # move_dir <relative path>: moves /<path> from root to /programs/<path>
 # and leaves an empty directory behind as the bind mount target.
 move_dir() {
-  local src="$ROOT_MNT/$1" dst="$PROG_MNT/$1"
+  local src="$ROOT_MNT/$1" dst="$PROG_MNT/$1" how=moved
   mkdir -p "$dst"
   if [[ -L "$src" ]]; then
+    how=kept
     rm "$src"                      # symlink from older script versions
   elif [[ -d "$src" ]]; then
     local entries=("$src"/*) existing=("$dst"/*)
     if (( ${#existing[@]} )); then
+      how=kept
       # kept /programs (refresh): its data wins, the installer's version is put aside
       if (( ${#entries[@]} )); then
         rm -rf "$src.installer-default"
@@ -90,13 +92,18 @@ move_dir() {
   fi
   mkdir -p "$src"
   printf '%-28s %-20s none %s 0 0\n' "/programs/$1" "/$1" "$BIND_OPTS" >> "$FSTAB"
-  echo "$(t Moved Verschoben): /$1 -> /programs/$1"
+  if [[ $how == kept ]]; then
+    echo "$(t "Bind mount" "Eingebunden"): /programs/$1 -> /$1"
+  else
+    echo "$(t Moved Verschoben): /$1 -> /programs/$1"
+  fi
 }
 
 # show every command from here on
 PS4='>>> '
 set -x
-cp -a "$FSTAB" "$FSTAB.bak-partitioning"
+# keep an existing backup (step 2 has already saved the installer's fstab)
+[[ -e "$FSTAB.bak-partitioning" ]] || cp -a "$FSTAB" "$FSTAB.bak-partitioning"
 echo "$MARKER" >> "$FSTAB"
 
 move_dir var/lib/flatpak
