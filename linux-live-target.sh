@@ -202,6 +202,20 @@ if [[ -n "$old_ids" ]]; then
   set -x
 fi
 
+# --- computer name: compare with the old system ---
+old_hostname="$(state OLD_HOSTNAME)"
+if [[ -n "$old_hostname" ]]; then
+  new_hostname=$(head -n1 "$TARGET/etc/hostname" 2>/dev/null | tr -d '[:space:]')
+  { set +x; } 2>/dev/null
+  if [[ "$new_hostname" == "$old_hostname" ]]; then
+    echo "$(t "Computer name: $new_hostname (as before)" "Rechnername: $new_hostname (wie vorher)")"
+  else
+    echo "$(t "Note: computer name is now '$new_hostname', before it was '$old_hostname'." "Hinweis: Der Rechnername ist jetzt '$new_hostname', vorher war es '$old_hostname'.")"
+    echo "  $(t "To change it after the first start:" "Ändern nach dem ersten Start:") sudo hostnamectl set-hostname $old_hostname"
+  fi
+  set -x
+fi
+
 # --- Linux Mint 27: put the post-installation script into the home of the new user(s) ---
 # settings.conf: MINT_SCRIPT=1|0, MINT_SCRIPT_REPO, MINT_SCRIPT_BRANCH, MINT_SCRIPT_DIR
 setting() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\\{0,1\\}\\([^\"]*\\)\"\\{0,1\\}[[:space:]]*$/\\1/p" "$DIR/settings.conf" 2>/dev/null | tail -n1; }

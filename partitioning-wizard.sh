@@ -273,6 +273,7 @@ refresh_install() {
 swap       $(val SWAP)
 /boot/efi  $(val ESP)
 $(t "Users" "Benutzer"): $(val USERS)
+$(t "Computer name" "Rechnername"): $(val HOSTNAME)
 $(t "Free in VG" "Frei in der VG"): $(val FREE)" || return 1
 
   local keep_programs=no keep_layout=yes root="" swap="" psize=""
@@ -303,9 +304,9 @@ $(t "Free in VG" "Frei in der VG"): $(val FREE)" || return 1
   run_step sudo env "${envs[@]}" "$DIR/linux-live-refresh.sh" "$vg" || return 1
 
   if mountpoint -q /target; then
-    offer_installer "$(t "Next: start the installer, choose manual partitioning as installation type and click <b>Expert mode</b> on the partitioning page.\n\nCreate your user with the <b>same user name</b> as before: $(val USERS)\n\nWhen the installer pauses, run this wizard again and choose step 2." "Weiter: den Installer starten, als Installationsart die manuelle Partitionierung wählen und auf der Seite Partitionierung auf <b>Expertenmodus</b> klicken.\n\nDen Benutzer mit dem <b>gleichen Benutzernamen</b> wie vorher anlegen: $(val USERS)\n\nWenn der Installer anhält, diesen Assistenten erneut starten und Schritt 2 wählen.")"
+    offer_installer "$(t "Next: start the installer, choose manual partitioning as installation type and click <b>Expert mode</b> on the partitioning page.\n\nCreate your user with the <b>same user name</b> as before: $(val USERS)\nComputer name as before: $(val HOSTNAME)\n\nWhen the installer pauses, run this wizard again and choose step 2." "Weiter: den Installer starten, als Installationsart die manuelle Partitionierung wählen und auf der Seite Partitionierung auf <b>Expertenmodus</b> klicken.\n\nDen Benutzer mit dem <b>gleichen Benutzernamen</b> wie vorher anlegen: $(val USERS)\nRechnername wie vorher: $(val HOSTNAME)\n\nWenn der Installer anhält, diesen Assistenten erneut starten und Schritt 2 wählen.")"
   else
-    z --warning --text="$(t "Next: start the installer (manual partitioning) and assign the volumes.\n\n<b>Do NOT format /home!</b>\n\nCreate your user with the same user name as before: $(val USERS)" "Weiter: den Installer starten (manuelle Partitionierung) und die Volumes zuordnen.\n\n<b>/home auf KEINEN Fall formatieren!</b>\n\nDen Benutzer mit dem gleichen Benutzernamen wie vorher anlegen: $(val USERS)")"
+    z --warning --text="$(t "Next: start the installer (manual partitioning) and assign the volumes.\n\n<b>Do NOT format /home!</b>\n\nCreate your user with the same user name as before: $(val USERS)\nComputer name as before: $(val HOSTNAME)" "Weiter: den Installer starten (manuelle Partitionierung) und die Volumes zuordnen.\n\n<b>/home auf KEINEN Fall formatieren!</b>\n\nDen Benutzer mit dem gleichen Benutzernamen wie vorher anlegen: $(val USERS)\nRechnername wie vorher: $(val HOSTNAME)")"
   fi
 }
 

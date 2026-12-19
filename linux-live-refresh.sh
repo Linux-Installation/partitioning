@@ -131,14 +131,15 @@ lv_of() { lvs --noheadings -o lv_path "$1" 2>/dev/null | tr -d ' '; }   # device
 in_vg() { [[ "$(lvs --noheadings -o vg_name "$1" 2>/dev/null | tr -d ' ')" == "$VG" ]]; }   # LV belongs to the chosen VG
 lv_size() { lvs --noheadings --units g -o lv_size "$1" 2>/dev/null | tr -d ' '; }
 old_users=$(awk -F: '$3 >= 1000 && $3 < 60000 {printf "%s(%s) ", $1, $3}' "$OLD/etc/passwd")
+old_hostname=$(head -n1 "$OLD/etc/hostname" 2>/dev/null | tr -d '[:space:]')
 old_user_ids=$(awk -F: '$3 >= 1000 && $3 < 60000 {printf "%s:%s:%s:%s ", $1, $3, $4, $6}' "$OLD/etc/passwd")
 
 # INFO_ONLY=1: print what was found (for the wizard) and stop without changes
 if [[ "${INFO_ONLY:-}" == 1 ]]; then
-  printf 'OLD_NAME=%s\nVG=%s\nROOT=%s %s\nHOME=%s %s\nPROGRAMS=%s %s\nSWAP=%s %s\nESP=%s\nUSERS=%s\nFREE=%s\n' \
+  printf 'OLD_NAME=%s\nVG=%s\nROOT=%s %s\nHOME=%s %s\nPROGRAMS=%s %s\nSWAP=%s %s\nESP=%s\nUSERS=%s\nHOSTNAME=%s\nFREE=%s\n' \
     "$old_name" "$VG" "$root_dev" "$(lv_size "$root_dev")" "$home_dev" "$(lv_size "$home_dev")" \
     "$prog_dev" "$([[ -n "$prog_dev" ]] && lv_size "$prog_dev")" "$swap_dev" "$([[ -n "$swap_dev" ]] && lv_size "$swap_dev")" \
-    "$esp_dev" "$old_users" "$(vgs --noheadings --units g -o vg_free "$VG" | tr -d ' ')"
+    "$esp_dev" "$old_users" "$old_hostname" "$(vgs --noheadings --units g -o vg_free "$VG" | tr -d ' ')"
   exit 0
 fi
 
@@ -150,6 +151,7 @@ printf '  %-10s %-28s %s  <- %s\n' /home "$home_dev" "$(lv_size "$home_dev")" "$
 [[ -n "$swap_dev" ]] && printf '  %-10s %-28s %s\n' swap "$swap_dev" "$(lv_size "$swap_dev")"
 [[ -n "$esp_dev" ]] && printf '  %-10s %-28s %s\n' /boot/efi "$esp_dev" "$(t "(kept, not formatted)" "(bleibt, wird nicht formatiert)")"
 echo "  $(t "Users" "Benutzer"): $old_users"
+echo "  $(t "Computer name" "Rechnername"): ${old_hostname:--}"
 echo "  $(t "Free in VG" "Frei in der VG"): $(vgs --noheadings --units g -o vg_free "$VG" | tr -d ' ')"
 echo
 
@@ -338,6 +340,7 @@ HOME_DEV=$home_dev
 SWAP_DEV=$new_swap
 BACKUP_DIR=$backup_rel
 OLD_USERS=$old_users
+OLD_HOSTNAME=$old_hostname
 OLD_USER_IDS=$old_user_ids
 EOF
 { set +x; } 2>/dev/null
@@ -352,4 +355,5 @@ else
   echo "$(t "Done. In the installer assign the volumes and do NOT format /home ($home_dev)!" "Fertig. Im Installer die Volumes zuordnen und /home ($home_dev) auf KEINEN Fall formatieren!")"
 fi
 echo "$(t "Create the user with the SAME user name as before, so the existing home folder is used:" "Den Benutzer mit dem GLEICHEN Benutzernamen wie vorher anlegen, damit der vorhandene Home-Ordner genutzt wird:") $old_users"
+[[ -n "$old_hostname" ]] && echo "$(t "Computer name of the old system (enter it in the installer to keep it):" "Rechnername des alten Systems (im Installer eintragen, um ihn zu behalten):") $old_hostname"
 exit 0
