@@ -1,5 +1,12 @@
 # Linux-Installation - Partitioning
 
+## Video
+Linux Mint 27 via iVentoy: partitioning wizard, installer in expert mode and step 2 at the installer's pause.
+
+| English | Deutsch |
+| ------- | ------- |
+| [![Install Linux Mint 27 on LVM (English)](https://img.youtube.com/vi/B2S6WYgDmt8/hqdefault.jpg)](https://youtu.be/B2S6WYgDmt8) | [![Linux Mint 27 auf LVM installieren (Deutsch)](https://img.youtube.com/vi/etGQIW5NFe0/hqdefault.jpg)](https://youtu.be/etGQIW5NFe0) |
+
 ## Supported Distributions
 Made for Linux Mint and Ubuntu, but should work on any distribution whose installer can use existing LVM logical volumes with ext4.
 Used with Linux Mint 27 Cinnamon (expert-mode installer) via iVentoy.
